@@ -1,12 +1,23 @@
-"""Tests for the SECRET_KEY rules that Settings enforces at load."""
+"""Tests for the signing-secret rules that Settings enforces at load, and for the published values DEPLOY.md refuses."""
 
+import base64
+import hashlib
+import hmac
 import re
+import time
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from pylaunchpad.config import Settings
+from pylaunchpad.billing.webhooks import verify_webhook_signature
+from pylaunchpad.config import (
+    DEVELOPMENT_SECRET_KEY,
+    PUBLIC_SECRET_KEYS,
+    PUBLIC_WEBHOOK_SECRETS,
+    Settings,
+    webhook_hmac_key,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STRONG_KEY = "4f7c2a9e" * 8
@@ -105,3 +116,160 @@ def test_local_development_uses_the_default_key_with_no_setup(load):
 @pytest.mark.parametrize("key", PUBLISHED_KEYS.values(), ids=PUBLISHED_KEYS.keys())
 def test_published_secret_key_is_allowed_in_development_modes(load, key, environment):
     assert load(SECRET_KEY=key, ENVIRONMENT=environment).SECRET_KEY == key
+
+
+PADDINGS = {
+    "trailing space": "{} ",
+    "trailing CR": "{}\r",
+    "trailing newline": "{}\n",
+    "leading tab": "\t{}",
+    "single quotes": "'{}'",
+    "double quotes": '"{}"',
+    "spaced quotes": " '{}' ",
+}
+PUBLISHED_WEBHOOK_SECRET = PUBLISHED_WEBHOOK_SECRETS[".env.example"]
+# 32 Base64 characters decode to exactly the 24-byte minimum.
+REAL_WEBHOOK_SECRET = "whsec_" + "a" * 32
+
+
+def _padding_message(variable: str, padding: str) -> str:
+    mistake = "has leading or trailing whitespace" if padding != padding.strip() else "is wrapped in quote characters"
+    return f"{variable} {mistake}, which would become part of the key"
+
+
+@pytest.mark.parametrize("padding", PADDINGS.values(), ids=PADDINGS.keys())
+def test_padded_published_secret_key_is_refused_as_published(load, padding):
+    with pytest.raises(ValidationError, match="SECRET_KEY is a published placeholder"):
+        load(SECRET_KEY=padding.format(PUBLISHED_KEYS[".env.example"]), ENVIRONMENT="production")
+
+
+@pytest.mark.parametrize("environment", ["development", "production"])
+@pytest.mark.parametrize("padding", PADDINGS.values(), ids=PADDINGS.keys())
+def test_padded_secret_key_is_refused_in_every_environment(load, padding, environment):
+    with pytest.raises(ValidationError, match=re.escape(_padding_message("SECRET_KEY", padding))):
+        load(SECRET_KEY=padding.format(STRONG_KEY), ENVIRONMENT=environment)
+
+
+@pytest.mark.parametrize("padding", [PADDINGS["trailing CR"], PADDINGS["double quotes"]], ids=["whitespace", "quotes"])
+def test_padded_published_secret_key_in_development_names_the_padding(load, padding):
+    with pytest.raises(ValidationError, match=re.escape(_padding_message("SECRET_KEY", padding))):
+        load(SECRET_KEY=padding.format(DEVELOPMENT_SECRET_KEY), ENVIRONMENT="development")
+
+
+@pytest.mark.parametrize("key", ["''", '""', "' '"])
+def test_quoted_empty_secret_key_is_refused_as_empty(load, key):
+    with pytest.raises(ValidationError, match="SECRET_KEY is empty. Set SECRET_KEY"):
+        load(SECRET_KEY=key, ENVIRONMENT="development")
+
+
+@pytest.mark.parametrize(
+    "key",
+    [STRONG_KEY[:20] + " inner space " + STRONG_KEY[20:], "'" + STRONG_KEY, STRONG_KEY + '"', "'" + STRONG_KEY + '"'],
+    ids=["inner whitespace", "leading quote only", "trailing quote only", "mismatched quotes"],
+)
+def test_secret_key_with_unwrapped_quotes_or_inner_whitespace_is_accepted(load, key):
+    assert load(SECRET_KEY=key, ENVIRONMENT="production").SECRET_KEY == key
+
+
+@pytest.mark.parametrize("padding", PADDINGS.values(), ids=PADDINGS.keys())
+def test_padded_published_webhook_secret_is_refused_as_published(load, padding):
+    with pytest.raises(ValidationError, match="POLAR_WEBHOOK_SECRET is a published placeholder"):
+        load(
+            SECRET_KEY=STRONG_KEY,
+            ENVIRONMENT="production",
+            POLAR_WEBHOOK_SECRET=padding.format(PUBLISHED_WEBHOOK_SECRET),
+        )
+
+
+@pytest.mark.parametrize("environment", ["development", "production"])
+@pytest.mark.parametrize("padding", PADDINGS.values(), ids=PADDINGS.keys())
+def test_padded_webhook_secret_is_refused_in_every_environment(load, padding, environment):
+    with pytest.raises(ValidationError, match=re.escape(_padding_message("POLAR_WEBHOOK_SECRET", padding))):
+        load(SECRET_KEY=STRONG_KEY, ENVIRONMENT=environment, POLAR_WEBHOOK_SECRET=padding.format(REAL_WEBHOOK_SECRET))
+
+
+@pytest.mark.parametrize("environment", ["development", "production"])
+def test_whitespace_only_webhook_secret_is_refused(load, environment):
+    with pytest.raises(ValidationError, match="POLAR_WEBHOOK_SECRET has leading or trailing whitespace"):
+        load(SECRET_KEY=STRONG_KEY, ENVIRONMENT=environment, POLAR_WEBHOOK_SECRET="   ")
+
+
+# Each of these makes verify_webhook_signature sign with a key HMAC treats as shorter than 24 bytes.
+WEAK_WEBHOOK_SECRETS = {
+    "prefix only": "whsec_",
+    "padding only": "whsec_====",
+    "no Base64 characters": "whsec_!!!!",
+    "zero byte": "whsec_AA",
+    "24 zero bytes": "whsec_" + "A" * 32,
+    "23 bytes": "whsec_" + "a" * 30,
+    "short decode fallback": "whsec_a",
+    "short raw secret": "s" * 23,
+}
+
+
+@pytest.mark.parametrize("secret", WEAK_WEBHOOK_SECRETS.values(), ids=WEAK_WEBHOOK_SECRETS.keys())
+def test_weak_webhook_key_is_refused_in_production(load, secret):
+    with pytest.raises(ValidationError, match="POLAR_WEBHOOK_SECRET gives a webhook signing key of"):
+        load(SECRET_KEY=STRONG_KEY, ENVIRONMENT="production", POLAR_WEBHOOK_SECRET=secret)
+
+
+@pytest.mark.parametrize("secret", WEAK_WEBHOOK_SECRETS.values(), ids=WEAK_WEBHOOK_SECRETS.keys())
+def test_weak_webhook_key_is_allowed_in_development(load, secret):
+    assert load(ENVIRONMENT="development", POLAR_WEBHOOK_SECRET=secret).POLAR_WEBHOOK_SECRET == secret
+
+
+STRONG_WEBHOOK_SECRETS = {
+    "24 bytes": REAL_WEBHOOK_SECRET,
+    "32 random bytes": "whsec_" + base64.b64encode(bytes(range(1, 33))).decode(),
+    "raw 24 characters": "s" * 24,
+    "decode fallback of 31 characters": "whsec_" + "a" * 25,
+}
+
+
+@pytest.mark.parametrize("secret", STRONG_WEBHOOK_SECRETS.values(), ids=STRONG_WEBHOOK_SECRETS.keys())
+def test_strong_webhook_key_is_accepted_in_production(load, secret):
+    assert load(SECRET_KEY=STRONG_KEY, ENVIRONMENT="production", POLAR_WEBHOOK_SECRET=secret)
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [*WEAK_WEBHOOK_SECRETS.values(), *STRONG_WEBHOOK_SECRETS.values(), "whsec_é" + "a" * 30],
+)
+def test_checked_key_is_the_key_the_webhook_verifier_uses(secret):
+    body = b'{"type": "test.ping"}'
+    msg_id, timestamp = "msg_parity", str(int(time.time()))
+    signature = hmac.new(webhook_hmac_key(secret), f"{msg_id}.{timestamp}.".encode() + body, hashlib.sha256)
+    headers = {
+        "webhook-id": msg_id,
+        "webhook-timestamp": timestamp,
+        "webhook-signature": "v1," + base64.b64encode(signature.digest()).decode(),
+    }
+    assert verify_webhook_signature(body, headers, secret=secret) is True
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"SECRET_KEY": "sentinel_value_that_must_not_reach_logs_0123456789 "},
+        {"SECRET_KEY": "'sentinel_value_that_must_not_reach_logs_0123456789'"},
+        {"SECRET_KEY": STRONG_KEY, "POLAR_WEBHOOK_SECRET": "whsec_sentinel_value_that_must_not_reach_logs_0123456789 "},
+        {"SECRET_KEY": STRONG_KEY, "POLAR_WEBHOOK_SECRET": "sentinel_0123456789"},
+    ],
+    ids=["padded key", "quoted key", "padded webhook secret", "weak webhook key"],
+)
+def test_new_refusals_do_not_print_the_value(load, env):
+    with pytest.raises(ValidationError) as refused:
+        load(ENVIRONMENT="production", **env)
+    message = str(refused.value)
+    assert "input_value" not in message
+    assert "sentinel" not in message
+    assert "0123456789" not in message
+
+
+def test_upgrade_procedure_refuses_every_published_value():
+    deploy = (REPO_ROOT / "DEPLOY.md").read_text(encoding="utf-8")
+    upgrade_block = deploy[deploy.index("### Upgrading a server"):]
+    for key in PUBLIC_SECRET_KEYS:
+        assert f"SECRET_KEY={key})" in upgrade_block or f"SECRET_KEY={key} |" in upgrade_block, key
+    for secret in PUBLIC_WEBHOOK_SECRETS:
+        assert f"POLAR_WEBHOOK_SECRET={secret})" in upgrade_block or f"POLAR_WEBHOOK_SECRET={secret} |" in upgrade_block, secret

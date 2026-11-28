@@ -12,7 +12,7 @@ To maintain operational reliability with near-zero ongoing effort:
 | :--- | :--- | :--- |
 | **Quarterly** | Audit dependency versions and security advisories | `pip-audit` and `pytest -v tests/` |
 | **Quarterly** | Re-run distribution packaging build | `python distribution/build_release.py` |
-| **Biannual** | Test clean container build on newest Python base image | `sudo docker compose --env-file /etc/pylaunchpad/compose-secrets build --no-cache` |
+| **Biannual** | Test clean container build on newest Python base image | `docker build --pull --no-cache .` in the project folder |
 | **As Needed** | Patch upstream security advisories within 48 hours | Release patch update via Polar |
 
 ---

@@ -83,6 +83,9 @@ for name in POLAR_ACCESS_TOKEN POLAR_ORGANIZATION_ID POLAR_WEBHOOK_SECRET; do
     *"'"* | *\\)
       echo "$name: holds a single quote or ends with a backslash" >&2
       exit 1 ;;
+    [[:space:]]* | *[[:space:]] | \"*\")
+      echo "$name: starts or ends with a space or is wrapped in quotes; paste the bare value" >&2
+      exit 1 ;;
   esac
   [ -n "$value" ] || skipped="$skipped $name"
   printf "%s='%s'\n" "$name" "$value" >> "$tmp"
@@ -96,7 +99,7 @@ fi
 EOF
 ```
 
-Compose reads a single-quoted value literally, but a backslash before a quote escapes it. So the block refuses a value that holds a single quote or ends with a backslash. Change `production` to `sandbox` in the file to use the Polar sandbox. To add the Polar values later, put each one between the empty quotes on its line in the file, as the rules below describe, then run the start command in step 6.
+Compose reads a single-quoted value literally, but a backslash before a quote escapes it. So the block refuses a value that holds a single quote or ends with a backslash. It also refuses a value that starts or ends with whitespace or is wrapped in double quotes, because the app refuses such a webhook secret and the extra characters are always a paste mistake. Change `production` to `sandbox` in the file to use the Polar sandbox. To add the Polar values later, put each one between the empty quotes on its line in the file, as the rules below describe, then run the start command in step 6.
 
 6. Start the production stack:
    ```bash
@@ -117,7 +120,82 @@ Rules for later operations:
 - Run every `docker compose` command for this stack as `sudo docker compose --env-file /etc/pylaunchpad/compose-secrets ...`, including after `git pull`. Without `--env-file`, compose reads a `.env` in the project folder if one exists, and otherwise stops with `SECRET_KEY is not set`.
 - Do not run `docker compose config` or `docker inspect` on the server for this stack. Both print the secret values.
 - To change a Polar value, edit the file as root (for example `sudo nano /etc/pylaunchpad/compose-secrets`), keep the `NAME='value'` form and the quoting rule in step 5, then run the start command in step 6. Keep `SECRET_KEY`: a new key invalidates every issued token, so all users have to sign in again.
-- If an earlier version of this guide made you create a `.env` file in the checkout, delete it: `rm -f .env`.
+- If an earlier version of this guide made you create a `.env` file in the checkout, move its values with the upgrade procedure below before you delete it.
+
+### Upgrading a server that runs from a `.env` in the checkout
+
+Earlier versions of this guide put the secrets in a `.env` in the project folder, and compose read them from there. Creating a new file with step 5 would generate a new `SECRET_KEY`, which signs every user out. Instead, run the block below in the project folder. It copies `SECRET_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_ORGANIZATION_ID`, `POLAR_WEBHOOK_SECRET` and `POLAR_ENVIRONMENT` from `.env` into `/etc/pylaunchpad/compose-secrets` in the `NAME='value'` form, without printing a value. It restarts nothing and leaves `.env` in place:
+
+```bash
+sudo bash <<'EOF'
+set -eu
+umask 077
+dir=/etc/pylaunchpad
+file=$dir/compose-secrets
+old=$PWD/.env
+refuse() { echo "$1" >&2; exit 1; }
+[ ! -e "$file" ] || refuse "$file already exists; keep it"
+[ -f "$old" ] || refuse "no .env in $PWD; run this in the project folder"
+if [ -n "$(tr -dc '\r' < "$old")" ]; then
+  refuse ".env has Windows line endings; convert it with dos2unix, then run this again"
+fi
+install -d -m 700 -o root -g root "$dir"
+tmp=$(mktemp "$dir/compose-secrets.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+missing=
+for name in SECRET_KEY POLAR_ACCESS_TOKEN POLAR_ORGANIZATION_ID POLAR_WEBHOOK_SECRET POLAR_ENVIRONMENT; do
+  lines=$(grep -E "^[[:space:]]*(export[[:space:]]+)?$name[[:space:]]*[=:]" "$old" || true)
+  value=
+  if [ -z "$lines" ]; then
+    missing="$missing $name"
+  else
+    [ "$(printf '%s\n' "$lines" | wc -l)" -eq 1 ] || refuse "$name: set more than once in .env"
+    [[ $lines =~ ^$name=(.*)$ ]] || refuse "$name: write it as $name=value in .env, then run this again"
+    raw=${BASH_REMATCH[1]}
+    unsafe=
+    case $raw in
+      \'*\')
+        value=${raw:1:${#raw}-2}
+        case $value in *[\'\"\\]*) unsafe=yes ;; esac ;;
+      \"*\")
+        value=${raw:1:${#raw}-2}
+        case $value in *[\'\"\\\$\`]*) unsafe=yes ;; esac ;;
+      *)
+        value=$raw
+        case $value in *[[:space:]\#\'\"\\\$\`]*) unsafe=yes ;; esac ;;
+    esac
+    [ -z "$unsafe" ] || refuse "$name: cannot be carried safely; write it as $name='value' in .env and run this again"
+    case $value in
+      [[:space:]]* | *[[:space:]])
+        refuse "$name: starts or ends with whitespace; remove it in .env and run this again" ;;
+    esac
+  fi
+  case $name=$value in
+    SECRET_KEY=)
+      refuse "SECRET_KEY: empty or missing in .env, so there is no key to keep; use step 5 instead" ;;
+    SECRET_KEY=pylaunchpad_insecure_development_secret_key_replace_in_prod | \
+    SECRET_KEY=replace_this_with_a_cryptographically_secure_random_string | \
+    SECRET_KEY=generate_a_secure_production_secret_key_here)
+      refuse "SECRET_KEY: a published placeholder, so it protects nothing; use step 5 instead" ;;
+    POLAR_WEBHOOK_SECRET=whsec_your_webhook_signing_secret_here | POLAR_WEBHOOK_SECRET=whsec_...)
+      refuse "POLAR_WEBHOOK_SECRET: a published placeholder; set the real secret or nothing in .env" ;;
+    POLAR_ENVIRONMENT=)
+      value=production ;;
+  esac
+  printf "%s='%s'\n" "$name" "$value" >> "$tmp"
+done
+mv "$tmp" "$file"
+echo "wrote $file"
+if [ -n "$missing" ]; then
+  echo "not in .env:$missing (POLAR_ENVIRONMENT becomes production, as compose did)" >&2
+fi
+echo "next: start the stack with the command in step 6, check it with step 7, then delete .env" >&2
+EOF
+```
+
+The block refuses a line it cannot carry exactly: a name set twice; a line that uses `export`, spaces around `=` or a `:` delimiter; a value with a quote character or a backslash in it; a `$` or a backtick outside single quotes; and an unquoted value with whitespace or `#`. Rewrite such a line in `.env` as `NAME='value'` and run the block again. It also refuses a value that starts or ends with whitespace, because the app refuses such a key. A value that itself holds a quote character or a backslash cannot be carried: write the whole file by hand in the form step 5 describes. An empty `POLAR_ENVIRONMENT` becomes `production`, because the compose file used that default. Other `.env` entries such as `DATABASE_URL` never reached the container, because `docker-compose.yml` sets them itself, so the block leaves them out.
+
+Then run the start command in step 6 and the checks in step 7. Delete `.env` only when they pass: `rm .env`.
 
 ---
 

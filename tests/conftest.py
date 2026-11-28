@@ -1,5 +1,8 @@
 """Pytest test fixtures and in-memory test database configuration."""
 
+import os
+import tempfile
+
 import pytest
 from typing import Generator
 from fastapi.testclient import TestClient
@@ -7,12 +10,20 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
 
-from pylaunchpad.config import settings
+# The settings singleton validates when pylaunchpad.config is first imported, so the test
+# configuration must be in place before that import, overriding the caller's shell.
+os.environ["ENVIRONMENT"] = "testing"
+os.environ["SECRET_KEY"] = "test_secret_key_for_deterministic_testing_purposes"
+os.environ["POLAR_WEBHOOK_SECRET"] = "whsec_testsecret1234567890abcdefghijklmnopqrstuvwxyz"
 
-# Force testing configuration
-settings.ENVIRONMENT = "testing"
-settings.SECRET_KEY = "test_secret_key_for_deterministic_testing_purposes"
-settings.POLAR_WEBHOOK_SECRET = "whsec_testsecret1234567890abcdefghijklmnopqrstuvwxyz"
+# Settings read .env from the working directory at that import; an empty one keeps a developer's .env out.
+_working_directory = os.getcwd()
+with tempfile.TemporaryDirectory() as _empty_directory:
+    os.chdir(_empty_directory)
+    try:
+        import pylaunchpad.config  # noqa: E402,F401
+    finally:
+        os.chdir(_working_directory)
 
 from pylaunchpad.database import Base, get_db  # noqa: E402
 from pylaunchpad.app import app  # noqa: E402

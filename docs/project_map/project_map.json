@@ -90,7 +90,7 @@
     },
     {
       "allow_empty": false,
-      "count": 7,
+      "count": 8,
       "exclude": [],
       "id": "catalogue.tests",
       "include": [],
@@ -102,6 +102,7 @@
         "tests/test_auth.py",
         "tests/test_billing.py",
         "tests/test_cli.py",
+        "tests/test_config.py",
         "tests/test_seo.py",
         "tests/test_tasks.py"
       ],
@@ -142,20 +143,20 @@
   "conditional_artifacts": [],
   "coverage": {
     "access_counts": {
-      "content": 85,
+      "content": 86,
       "metadata": 1
     },
-    "path_count": 86,
+    "path_count": 87,
     "provenance": "derived from inventory.manifest; no test execution claim",
     "role_counts": {
       "documentation": 13,
       "generated": 5,
       "source": 64,
-      "test": 6
+      "test": 7
     },
     "tracking_counts": {
       "intended": 1,
-      "tracked": 85
+      "tracked": 86
     }
   },
   "domain_relationships": [
@@ -1541,6 +1542,21 @@
         ],
         "tracking": "tracked"
       },
+      "tests/test_config.py": {
+        "access": "content",
+        "kind": "file",
+        "owner": "quality.tests.app_bootstrap",
+        "policy": {
+          "basis": "authored inventory rule",
+          "index_excluded": false,
+          "inventory_excluded": false,
+          "rule": "owner.quality.tests.app_bootstrap.57"
+        },
+        "roles": [
+          "test"
+        ],
+        "tracking": "tracked"
+      },
       "tests/test_seo.py": {
         "access": "content",
         "kind": "file",
@@ -1656,6 +1672,7 @@
       "tests/test_auth.py": "quality.tests.app_auth",
       "tests/test_billing.py": "quality.tests.app_api-app_billing-app_bootstrap-data_models",
       "tests/test_cli.py": "quality.tests.app_bootstrap",
+      "tests/test_config.py": "quality.tests.app_bootstrap",
       "tests/test_seo.py": "quality.tests.app_bootstrap",
       "tests/test_tasks.py": "quality.tests.runtime_tasks"
     }
@@ -1663,8 +1680,8 @@
   "metadata": {
     "generated_by": "scripts/project_map.py",
     "generation_command": "python scripts/project_map.py build",
-    "inventory_path_sha256": "38f9bf4b2a1a4e76b009b3173e528942987f479ddf089ea82b62fe92c4dbe113",
-    "source_sha256": "6c5cc006d6357571009ee05b2cb8a86f2a27dc4b5594ad1d099d825e1be8615c"
+    "inventory_path_sha256": "87e4ce5028042a34e9a5ee7f93537e7c0b35496826648d3467015c63260f03ff",
+    "source_sha256": "71a305ae859009729c6bc84a3d978c0583ffdfd320ec842f623b8fc4a1edf595"
   },
   "nodes": [
     {
@@ -2605,19 +2622,24 @@
       "confidence": null,
       "coverage": {
         "access_counts": {
-          "content": 2
+          "content": 3
         },
-        "path_count": 2,
+        "path_count": 3,
         "provenance": "derived from inventory.manifest; no test execution claim",
         "role_counts": {
-          "test": 2
+          "test": 3
         },
         "tracking_counts": {
-          "tracked": 2
+          "tracked": 3
         }
       },
       "domain": "domain.operations",
       "evidence": [
+        {
+          "claim": "Imports pylaunchpad/config.py for test assertions.",
+          "locator": "from pylaunchpad.config import (",
+          "path": "tests/test_config.py"
+        },
         {
           "claim": "Imports pylaunchpad/cli.py for test assertions.",
           "locator": "from pylaunchpad.cli import backup_database, generate_secret_key, init_project, verify_license",
@@ -2631,7 +2653,7 @@
       ],
       "id": "quality.tests.app_bootstrap",
       "incoming_relationships": [],
-      "inventory_count": 2,
+      "inventory_count": 3,
       "lifecycle": {
         "governance": "not_applicable",
         "implementation": "implemented",
@@ -2643,6 +2665,7 @@
       ],
       "paths": [
         "tests/test_cli.py",
+        "tests/test_config.py",
         "tests/test_seo.py"
       ],
       "phases": [],
@@ -3352,7 +3375,7 @@
       "evidence": [
         {
           "claim": "Imports pylaunchpad/config.py for this component.",
-          "locator": "from pylaunchpad.config import settings",
+          "locator": "import pylaunchpad.config  # noqa: E402,F401",
           "path": "tests/conftest.py"
         },
         {
@@ -3501,6 +3524,11 @@
       "classification": "current",
       "evidence": [
         {
+          "claim": "Imports pylaunchpad/config.py for test assertions.",
+          "locator": "from pylaunchpad.config import (",
+          "path": "tests/test_config.py"
+        },
+        {
           "claim": "Imports pylaunchpad/cli.py for test assertions.",
           "locator": "from pylaunchpad.cli import backup_database, generate_secret_key, init_project, verify_license",
           "path": "tests/test_cli.py"
@@ -3546,9 +3574,9 @@
     "by_type": {
       "component": 20
     },
-    "inventory_paths": 85,
+    "inventory_paths": 86,
     "legacy_paths": 0,
-    "mapped_nonlegacy_paths": 85,
+    "mapped_nonlegacy_paths": 86,
     "nodes": 20,
     "relationships": 40
   },

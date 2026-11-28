@@ -1,5 +1,6 @@
 """Application configuration settings for PyLaunchpad."""
 
+import base64
 from typing import List, Optional
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -18,10 +19,45 @@ PUBLIC_WEBHOOK_SECRETS = frozenset({
 })
 PLACEHOLDER_ENVIRONMENTS = frozenset({"development", "testing"})
 
+# The Standard Webhooks minimum for a symmetric signing secret.
+WEBHOOK_KEY_MIN_BYTES = 24
+
 _SET_KEY_HINT = (
     "Set SECRET_KEY to a random value, for example the output of "
     "python -c \"import secrets; print(secrets.token_hex(32))\"."
 )
+_QUOTES = ("'", '"')
+
+
+def webhook_hmac_key(secret: str) -> bytes:
+    """Return the HMAC key that billing.webhooks.verify_webhook_signature derives from a secret."""
+    if not secret.startswith("whsec_"):
+        return secret.encode("utf-8")
+    encoded = secret[len("whsec_"):]
+    try:
+        return base64.b64decode(encoded + "=" * (-len(encoded) % 4))
+    except ValueError:
+        return secret.encode("utf-8")
+
+
+def _effective_hmac_key_length(key: bytes) -> int:
+    # HMAC pads a short key with zero bytes, so trailing zeros add no strength: b"\0" signs like b"".
+    return len(key.rstrip(b"\0"))
+
+
+def _unwrapped(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in _QUOTES:
+        value = value[1:-1].strip()
+    return value
+
+
+def _padding_mistake(value: str) -> Optional[str]:
+    if value != value.strip():
+        return "has leading or trailing whitespace, which would become part of the key. Remove it"
+    if value != _unwrapped(value):
+        return "is wrapped in quote characters, which would become part of the key. Remove them"
+    return None
 
 
 class Settings(BaseSettings):
@@ -71,22 +107,41 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _refuse_unusable_signing_secrets(self) -> "Settings":
-        if not self.SECRET_KEY.strip():
-            raise ValueError(f"SECRET_KEY is empty. {_SET_KEY_HINT}")
-        if self.ENVIRONMENT in PLACEHOLDER_ENVIRONMENTS:
-            return self
-        refusal = (
+        # Messages name the variable and the mistake, never the value.
+        placeholders_allowed = self.ENVIRONMENT in PLACEHOLDER_ENVIRONMENTS
+        placeholder_refusal = (
             f"is a published placeholder, which ENVIRONMENT={self.ENVIRONMENT!r} does not allow."
         )
-        if self.SECRET_KEY in PUBLIC_SECRET_KEYS:
+        set_webhook_hint = (
+            "Set it to the signing secret of your Polar webhook, "
+            "or leave it empty to refuse every webhook."
+        )
+
+        if not _unwrapped(self.SECRET_KEY):
+            raise ValueError(f"SECRET_KEY is empty. {_SET_KEY_HINT}")
+        if not placeholders_allowed and _unwrapped(self.SECRET_KEY) in PUBLIC_SECRET_KEYS:
             raise ValueError(
-                f"SECRET_KEY {refusal} {_SET_KEY_HINT} "
+                f"SECRET_KEY {placeholder_refusal} {_SET_KEY_HINT} "
                 "For local development set ENVIRONMENT=development."
             )
-        if self.POLAR_WEBHOOK_SECRET in PUBLIC_WEBHOOK_SECRETS:
+        key_mistake = _padding_mistake(self.SECRET_KEY)
+        if key_mistake:
+            raise ValueError(f"SECRET_KEY {key_mistake}.")
+
+        webhook_secret = self.POLAR_WEBHOOK_SECRET
+        if not webhook_secret:
+            return self
+        if not placeholders_allowed and _unwrapped(webhook_secret) in PUBLIC_WEBHOOK_SECRETS:
+            raise ValueError(f"POLAR_WEBHOOK_SECRET {placeholder_refusal} {set_webhook_hint}")
+        webhook_mistake = _padding_mistake(webhook_secret)
+        if webhook_mistake:
+            raise ValueError(f"POLAR_WEBHOOK_SECRET {webhook_mistake}.")
+        key_length = _effective_hmac_key_length(webhook_hmac_key(webhook_secret))
+        if not placeholders_allowed and key_length < WEBHOOK_KEY_MIN_BYTES:
             raise ValueError(
-                f"POLAR_WEBHOOK_SECRET {refusal} Set it to the signing secret of your Polar "
-                "webhook, or leave it empty to refuse every webhook."
+                f"POLAR_WEBHOOK_SECRET gives a webhook signing key of {key_length} bytes, "
+                f"under the {WEBHOOK_KEY_MIN_BYTES} needed to stop forged webhooks, which "
+                f"ENVIRONMENT={self.ENVIRONMENT!r} does not allow. {set_webhook_hint}"
             )
         return self
 

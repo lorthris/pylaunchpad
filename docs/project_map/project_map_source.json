@@ -630,9 +630,15 @@
       },
       "paths": [
         "tests/test_cli.py",
+        "tests/test_config.py",
         "tests/test_seo.py"
       ],
       "evidence": [
+        {
+          "path": "tests/test_config.py",
+          "locator": "from pylaunchpad.config import (",
+          "claim": "Imports pylaunchpad/config.py for test assertions."
+        },
         {
           "path": "tests/test_cli.py",
           "locator": "from pylaunchpad.cli import backup_database, generate_secret_key, init_project, verify_license",
@@ -1200,7 +1206,7 @@
       "evidence": [
         {
           "path": "tests/conftest.py",
-          "locator": "from pylaunchpad.config import settings",
+          "locator": "import pylaunchpad.config  # noqa: E402,F401",
           "claim": "Imports pylaunchpad/config.py for this component."
         },
         {
@@ -1348,6 +1354,11 @@
       "target": "app.bootstrap",
       "classification": "current",
       "evidence": [
+        {
+          "path": "tests/test_config.py",
+          "locator": "from pylaunchpad.config import (",
+          "claim": "Imports pylaunchpad/config.py for test assertions."
+        },
         {
           "path": "tests/test_cli.py",
           "locator": "from pylaunchpad.cli import backup_database, generate_secret_key, init_project, verify_license",
@@ -1811,6 +1822,13 @@
       "owner": "quality.tests.app_bootstrap",
       "kind": "exact",
       "pattern": "tests/test_seo.py",
+      "priority": 30
+    },
+    {
+      "id": "owner.quality.tests.app_bootstrap.57",
+      "owner": "quality.tests.app_bootstrap",
+      "kind": "exact",
+      "pattern": "tests/test_config.py",
       "priority": 30
     },
     {

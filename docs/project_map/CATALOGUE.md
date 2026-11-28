@@ -46,9 +46,9 @@ All entry points in their authored order.
 
 - Components: 20
 - Directed relationships: 40
-- Complete manifest paths: 86 (all Git tracked paths and intended map outputs)
-- Content ownership projection paths: 85
-- Non-legacy content ownership projection paths: 85
+- Complete manifest paths: 87 (all Git tracked paths and intended map outputs)
+- Content ownership projection paths: 86
+- Non-legacy content ownership projection paths: 86
 - Legacy paths with one semantic owner and exact metadata records: 0
 - Roadmap: P0 in progress
 - Rebuild: `python scripts/project_map.py build`
@@ -221,7 +221,7 @@ Include: none. Exclude: none.
 - [pylaunchpad/tasks/__init__.py](../../pylaunchpad/tasks/__init__.py)
 - [pylaunchpad/tasks/worker.py](../../pylaunchpad/tasks/worker.py)
 
-### Application tests (7)
+### Application tests (8)
 
 Find API, authentication, billing and task tests. Primary pattern: `tests/`.
 Include: none. Exclude: none.
@@ -231,6 +231,7 @@ Include: none. Exclude: none.
 - [tests/test_auth.py](../../tests/test_auth.py)
 - [tests/test_billing.py](../../tests/test_billing.py)
 - [tests/test_cli.py](../../tests/test_cli.py)
+- [tests/test_config.py](../../tests/test_config.py)
 - [tests/test_seo.py](../../tests/test_seo.py)
 - [tests/test_tasks.py](../../tests/test_tasks.py)
 
@@ -422,7 +423,7 @@ directory levels. Exact file metadata and ownership are in `inventory.manifest`.
 - `quality.tests.app_api-app_billing-app_bootstrap-data_models` (1): tests/ (1)
 - `quality.tests.app_auth` (1): tests/ (1)
 - `quality.tests.app_auth-data_models` (1): tests/ (1)
-- `quality.tests.app_bootstrap` (2): tests/ (2)
+- `quality.tests.app_bootstrap` (3): tests/ (3)
 - `quality.tests.runtime_tasks` (1): tests/ (1)
 - `runtime.tasks` (2): pylaunchpad/tasks/ (2)
 - `web.application` (7): pylaunchpad/static/ (2), pylaunchpad/templates/ (5)
