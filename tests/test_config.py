@@ -1,4 +1,4 @@
-"""Tests for the signing-secret rules that Settings enforces at load, and for the published values DEPLOY.md refuses."""
+"""Tests for the signing-secret rules that Settings enforces at load."""
 
 import base64
 import hashlib
@@ -13,8 +13,6 @@ from pydantic import ValidationError
 from pylaunchpad.billing.webhooks import verify_webhook_signature
 from pylaunchpad.config import (
     DEVELOPMENT_SECRET_KEY,
-    PUBLIC_SECRET_KEYS,
-    PUBLIC_WEBHOOK_SECRETS,
     Settings,
     webhook_hmac_key,
 )
@@ -194,14 +192,15 @@ def test_whitespace_only_webhook_secret_is_refused(load, environment):
         load(SECRET_KEY=STRONG_KEY, ENVIRONMENT=environment, POLAR_WEBHOOK_SECRET="   ")
 
 
-# Each of these makes verify_webhook_signature sign with a key HMAC treats as shorter than 24 bytes.
+# Each of these makes verify_webhook_signature sign with a key under 24 bytes or of only zero bytes.
 WEAK_WEBHOOK_SECRETS = {
     "prefix only": "whsec_",
     "padding only": "whsec_====",
     "no Base64 characters": "whsec_!!!!",
     "zero byte": "whsec_AA",
     "24 zero bytes": "whsec_" + "A" * 32,
-    "23 bytes": "whsec_" + "a" * 30,
+    "22 bytes": "whsec_" + "a" * 30,
+    "23 bytes": "whsec_" + base64.b64encode(bytes(range(1, 24))).decode(),
     "short decode fallback": "whsec_a",
     "short raw secret": "s" * 23,
 }
@@ -221,6 +220,8 @@ def test_weak_webhook_key_is_allowed_in_development(load, secret):
 STRONG_WEBHOOK_SECRETS = {
     "24 bytes": REAL_WEBHOOK_SECRET,
     "32 random bytes": "whsec_" + base64.b64encode(bytes(range(1, 33))).decode(),
+    # One random 24-byte key in 256 ends in a zero byte.
+    "24 bytes ending in a zero byte": "whsec_" + base64.b64encode(bytes(range(1, 24)) + b"\0").decode(),
     "raw 24 characters": "s" * 24,
     "decode fallback of 31 characters": "whsec_" + "a" * 25,
 }
@@ -264,12 +265,3 @@ def test_new_refusals_do_not_print_the_value(load, env):
     assert "input_value" not in message
     assert "sentinel" not in message
     assert "0123456789" not in message
-
-
-def test_upgrade_procedure_refuses_every_published_value():
-    deploy = (REPO_ROOT / "DEPLOY.md").read_text(encoding="utf-8")
-    upgrade_block = deploy[deploy.index("### Upgrading a server"):]
-    for key in PUBLIC_SECRET_KEYS:
-        assert f"SECRET_KEY={key})" in upgrade_block or f"SECRET_KEY={key} |" in upgrade_block, key
-    for secret in PUBLIC_WEBHOOK_SECRETS:
-        assert f"POLAR_WEBHOOK_SECRET={secret})" in upgrade_block or f"POLAR_WEBHOOK_SECRET={secret} |" in upgrade_block, secret

@@ -124,78 +124,37 @@ Rules for later operations:
 
 ### Upgrading a server that runs from a `.env` in the checkout
 
-Earlier versions of this guide put the secrets in a `.env` in the project folder, and compose read them from there. Creating a new file with step 5 would generate a new `SECRET_KEY`, which signs every user out. Instead, run the block below in the project folder. It copies `SECRET_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_ORGANIZATION_ID`, `POLAR_WEBHOOK_SECRET` and `POLAR_ENVIRONMENT` from `.env` into `/etc/pylaunchpad/compose-secrets` in the `NAME='value'` form, without printing a value. It restarts nothing and leaves `.env` in place:
+Earlier versions of this guide put the secrets in a `.env` in the project folder, and compose read them from there. Step 5 would generate a new `SECRET_KEY`, which signs every user out, so move the values by hand instead. Work in the project folder after you update the checkout, for example with `git pull`, and before you restart anything. The running stack keeps serving until step 4 below.
 
-```bash
-sudo bash <<'EOF'
-set -eu
-umask 077
-dir=/etc/pylaunchpad
-file=$dir/compose-secrets
-old=$PWD/.env
-refuse() { echo "$1" >&2; exit 1; }
-[ ! -e "$file" ] || refuse "$file already exists; keep it"
-[ -f "$old" ] || refuse "no .env in $PWD; run this in the project folder"
-if [ -n "$(tr -dc '\r' < "$old")" ]; then
-  refuse ".env has Windows line endings; convert it with dos2unix, then run this again"
-fi
-install -d -m 700 -o root -g root "$dir"
-tmp=$(mktemp "$dir/compose-secrets.XXXXXX")
-trap 'rm -f "$tmp"' EXIT
-missing=
-for name in SECRET_KEY POLAR_ACCESS_TOKEN POLAR_ORGANIZATION_ID POLAR_WEBHOOK_SECRET POLAR_ENVIRONMENT; do
-  lines=$(grep -E "^[[:space:]]*(export[[:space:]]+)?$name[[:space:]]*[=:]" "$old" || true)
-  value=
-  if [ -z "$lines" ]; then
-    missing="$missing $name"
-  else
-    [ "$(printf '%s\n' "$lines" | wc -l)" -eq 1 ] || refuse "$name: set more than once in .env"
-    [[ $lines =~ ^$name=(.*)$ ]] || refuse "$name: write it as $name=value in .env, then run this again"
-    raw=${BASH_REMATCH[1]}
-    unsafe=
-    case $raw in
-      \'*\')
-        value=${raw:1:${#raw}-2}
-        case $value in *[\'\"\\]*) unsafe=yes ;; esac ;;
-      \"*\")
-        value=${raw:1:${#raw}-2}
-        case $value in *[\'\"\\\$\`]*) unsafe=yes ;; esac ;;
-      *)
-        value=$raw
-        case $value in *[[:space:]\#\'\"\\\$\`]*) unsafe=yes ;; esac ;;
-    esac
-    [ -z "$unsafe" ] || refuse "$name: cannot be carried safely; write it as $name='value' in .env and run this again"
-    case $value in
-      [[:space:]]* | *[[:space:]])
-        refuse "$name: starts or ends with whitespace; remove it in .env and run this again" ;;
-    esac
-  fi
-  case $name=$value in
-    SECRET_KEY=)
-      refuse "SECRET_KEY: empty or missing in .env, so there is no key to keep; use step 5 instead" ;;
-    SECRET_KEY=pylaunchpad_insecure_development_secret_key_replace_in_prod | \
-    SECRET_KEY=replace_this_with_a_cryptographically_secure_random_string | \
-    SECRET_KEY=generate_a_secure_production_secret_key_here)
-      refuse "SECRET_KEY: a published placeholder, so it protects nothing; use step 5 instead" ;;
-    POLAR_WEBHOOK_SECRET=whsec_your_webhook_signing_secret_here | POLAR_WEBHOOK_SECRET=whsec_...)
-      refuse "POLAR_WEBHOOK_SECRET: a published placeholder; set the real secret or nothing in .env" ;;
-    POLAR_ENVIRONMENT=)
-      value=production ;;
-  esac
-  printf "%s='%s'\n" "$name" "$value" >> "$tmp"
-done
-mv "$tmp" "$file"
-echo "wrote $file"
-if [ -n "$missing" ]; then
-  echo "not in .env:$missing (POLAR_ENVIRONMENT becomes production, as compose did)" >&2
-fi
-echo "next: start the stack with the command in step 6, check it with step 7, then delete .env" >&2
-EOF
-```
+1. Record what the running stack uses. Find its Compose project name:
+   ```bash
+   sudo docker compose ls
+   grep -n COMPOSE_PROJECT_NAME .env
+   ```
+   If `.env` sets `COMPOSE_PROJECT_NAME`, or `docker compose ls` shows this stack under a name other than the project folder's, use that name with `-p`. Put `-p <name>` straight after `docker compose` in every later command, including steps 6 and 7 and the rules above, for example `sudo docker compose -p <name> --env-file /etc/pylaunchpad/compose-secrets up -d --build`. With the wrong name, Compose starts a second stack beside the old one, and the app gets a new, empty data volume. Do not move `COMPOSE_PROJECT_NAME` into the secrets file instead. The Compose documentation names a `.env` file and the shell as the places to set it and says `-p` overrides both, but it does not say that a file given with `--env-file` sets it.
 
-The block refuses a line it cannot carry exactly: a name set twice; a line that uses `export`, spaces around `=` or a `:` delimiter; a value with a quote character or a backslash in it; a `$` or a backtick outside single quotes; and an unquoted value with whitespace or `#`. Rewrite such a line in `.env` as `NAME='value'` and run the block again. It also refuses a value that starts or ends with whitespace, because the app refuses such a key. A value that itself holds a quote character or a backslash cannot be carried: write the whole file by hand in the form step 5 describes. An empty `POLAR_ENVIRONMENT` becomes `production`, because the compose file used that default. Other `.env` entries such as `DATABASE_URL` never reached the container, because `docker-compose.yml` sets them itself, so the block leaves them out.
-
-Then run the start command in step 6 and the checks in step 7. Delete `.env` only when they pass: `rm .env`.
+   Then note the five values to carry: `SECRET_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_ORGANIZATION_ID`, `POLAR_WEBHOOK_SECRET` and `POLAR_ENVIRONMENT`. The old compose file used `production` when `POLAR_ENVIRONMENT` was unset or empty, so write `production` in that case. Other entries such as `DATABASE_URL` never reached the container, because `docker-compose.yml` sets them itself, so leave them out.
+2. Create the secrets file as root, with the same directory, owner and mode as step 5:
+   ```bash
+   sudo install -d -m 700 -o root -g root /etc/pylaunchpad
+   sudo sh -c 'umask 077; "${EDITOR:-nano}" /etc/pylaunchpad/compose-secrets'
+   ```
+   Write one line per variable, each value in single quotes:
+   ```text
+   SECRET_KEY='...'
+   POLAR_ACCESS_TOKEN='...'
+   POLAR_ORGANIZATION_ID='...'
+   POLAR_WEBHOOK_SECRET='...'
+   POLAR_ENVIRONMENT='production'
+   ```
+   Each value is the one the app uses now, not the text of the `.env` line. If the line quoted the value or built it from an expression such as `${OTHER}`, work out the real value first and write that. Compose reads a single-quoted value literally, but a backslash before a quote escapes it, so a value that holds a single quote or ends with a backslash cannot be written in this form. For a Polar value, replace it in Polar. For `SECRET_KEY`, use a new key, for example from `openssl rand -hex 32`. A new key signs every user out. Leave a Polar value empty (`''`) to skip billing for now. Check the result with the first two commands in step 7.
+3. Check the new file against this version's settings rules before you replace the running container. This builds the new image and loads the settings in a throwaway container with the stack's environment. It prints `settings ok` or the error, never a value, and leaves the running container alone:
+   ```bash
+   sudo docker compose --env-file /etc/pylaunchpad/compose-secrets run --rm --no-deps --build app \
+     python -c "import pylaunchpad.config" && echo "settings ok"
+   ```
+   If it names a variable, correct that line in the file and run the check again. This version refuses a `POLAR_WEBHOOK_SECRET` that gives a signing key under 24 bytes. If it refuses yours, open the webhook in the Polar dashboard under **Settings** -> **Webhooks**, click **Reset Secret**, put the new secret in the file and run the check again. Polar signs with the new secret at once, and the running app refuses webhooks until step 4, so reset the secret just before step 4.
+4. Run the start command in step 6 and the checks in step 7. Delete `.env` only when they pass: `rm .env`.
 
 ---
 

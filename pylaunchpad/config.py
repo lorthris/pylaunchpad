@@ -40,11 +40,6 @@ def webhook_hmac_key(secret: str) -> bytes:
         return secret.encode("utf-8")
 
 
-def _effective_hmac_key_length(key: bytes) -> int:
-    # HMAC pads a short key with zero bytes, so trailing zeros add no strength: b"\0" signs like b"".
-    return len(key.rstrip(b"\0"))
-
-
 def _unwrapped(value: str) -> str:
     value = value.strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in _QUOTES:
@@ -136,12 +131,20 @@ class Settings(BaseSettings):
         webhook_mistake = _padding_mistake(webhook_secret)
         if webhook_mistake:
             raise ValueError(f"POLAR_WEBHOOK_SECRET {webhook_mistake}.")
-        key_length = _effective_hmac_key_length(webhook_hmac_key(webhook_secret))
-        if not placeholders_allowed and key_length < WEBHOOK_KEY_MIN_BYTES:
+        if placeholders_allowed:
+            return self
+        hmac_key = webhook_hmac_key(webhook_secret)
+        if len(hmac_key) < WEBHOOK_KEY_MIN_BYTES:
             raise ValueError(
-                f"POLAR_WEBHOOK_SECRET gives a webhook signing key of {key_length} bytes, "
+                f"POLAR_WEBHOOK_SECRET gives a webhook signing key of {len(hmac_key)} bytes, "
                 f"under the {WEBHOOK_KEY_MIN_BYTES} needed to stop forged webhooks, which "
                 f"ENVIRONMENT={self.ENVIRONMENT!r} does not allow. {set_webhook_hint}"
+            )
+        # HMAC pads a short key with zero bytes, so a key of only zero bytes signs like the empty key.
+        if not hmac_key.strip(b"\0"):
+            raise ValueError(
+                "POLAR_WEBHOOK_SECRET gives a webhook signing key of only zero bytes, which signs "
+                f"like an empty key, so ENVIRONMENT={self.ENVIRONMENT!r} does not allow it. {set_webhook_hint}"
             )
         return self
 

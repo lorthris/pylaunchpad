@@ -87,7 +87,7 @@ I put together PyLaunchpad to give Python developers a clean, production-ready f
 2. Dual authentication: Bearer tokens for user sessions + hashed API keys for developers calling your API.
 3. Lightweight background task queue: Non-blocking async queue for sending transactional emails or handling AI API calls without needing Redis.
 4. Docker Compose with Caddy: Automatic Let's Encrypt / Cloudflare HTTPS reverse proxy.
-5. Automated test suite: 160 tests covering auth, webhooks, license key validation, settings checks, SEO auditing, IndexNow, and CLI commands with pytest.
+5. Automated test suite: 164 tests covering auth, webhooks, license key validation, settings checks, SEO auditing, IndexNow, and CLI commands with pytest.
 
 The showcase, docs, and interactive live demo are at https://lorthris.github.io/pylaunchpad/?utm_source=reddit_fastapi
 
@@ -161,7 +161,7 @@ I needed:
 2. Merchant of Record billing so I don't have to deal with European VAT and international tax filings.
 3. Hashed API keys for developers calling my service.
 
-So I built PyLaunchpad. It has been built and tested with 160 automated tests and includes Docker Compose with automatic Caddy TLS.
+So I built PyLaunchpad. It has been built and tested with 164 automated tests and includes Docker Compose with automatic Caddy TLS.
 
 Check it out and test the live demo: https://lorthris.github.io/pylaunchpad/demo.html
 ```
