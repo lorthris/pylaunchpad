@@ -238,8 +238,9 @@ await task_worker.enqueue(send_welcome_email, user.email)</code></pre>
       <section id="docker">
         <h2>Docker &amp; Caddy HTTPS Deployment</h2>
         <p>PyLaunchpad includes a hardened multi-stage Dockerfile and turnkey Compose configuration with Caddy:</p>
+        <p>On the server, first create the secrets file <code>/etc/pylaunchpad/compose-secrets</code> as section 3 of <code>DEPLOY.md</code> in your project folder describes.</p>
         <pre class="code-window"><code># Start application and Caddy with automatic TLS
-docker compose up -d --build</code></pre>
+sudo docker compose --env-file /etc/pylaunchpad/compose-secrets up -d --build</code></pre>
       </section>
 
       <!-- Bottom CTA -->

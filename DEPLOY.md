@@ -41,31 +41,83 @@ The `docs/` directory contains the standalone web application and documentation.
 
 To deploy the full FastAPI application on a cloud VPS:
 
+The production secrets live in one file outside the checkout: `/etc/pylaunchpad/compose-secrets`, owned by `root:root` with mode `0600`. Never put them in a `.env` file in the checkout. `docker-compose.yml` takes `SECRET_KEY`, `POLAR_ACCESS_TOKEN`, `POLAR_ORGANIZATION_ID`, `POLAR_WEBHOOK_SECRET` and `POLAR_ENVIRONMENT` through `${VAR}` interpolation, and every compose command reads them from that file with `--env-file`. The app reads environment variables first and needs no `.env`, and the image contains none.
+
+The `.env` that `pylaunchpad init` writes is for local development only. Do not copy it to a server.
+
 1. Provision an Ubuntu 22.04 or Debian 12 server (e.g. Hetzner, DigitalOcean, or AWS EC2).
 2. Install Docker and Docker Compose:
    ```bash
    curl -fsSL https://get.docker.com | sh
    ```
-3. Clone the repository and copy your production environment variables:
-   ```bash
-   git clone https://github.com/lorthris/pylaunchpad.git
-   cd pylaunchpad
-   cp .env.example .env
-   ```
-4. Edit `.env` with a secure random secret key:
-   ```bash
-   python -c "import secrets; print(secrets.token_hex(32))"
-   ```
-5. Update `Caddyfile` with your production domain name:
+3. Put your project on the server: clone your own repository, or upload and unpack your release archive. Then change into the project folder. Do not create a `.env` file.
+4. Update `Caddyfile` with your production domain name:
    ```caddyfile
    api.yourdomain.com {
        reverse_proxy app:8000
    }
    ```
+5. Create the secrets file. The block below generates `SECRET_KEY` without printing it, then asks for each Polar value with hidden input, so no value reaches the screen, the shell history or a command line. Paste each value from your own secret store, or press Enter to leave it empty and skip billing for now. It refuses to run if the file already exists, because a new key signs every user out:
+
+```bash
+sudo bash <<'EOF'
+set -eu
+umask 077
+dir=/etc/pylaunchpad
+file=$dir/compose-secrets
+if [ -e "$file" ]; then
+  echo "$file already exists; keep it" >&2
+  exit 1
+fi
+install -d -m 700 -o root -g root "$dir"
+key=$(openssl rand -hex 32)
+[ ${#key} -eq 64 ] || { echo "openssl returned no key" >&2; exit 1; }
+tmp=$(mktemp "$dir/compose-secrets.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+printf "SECRET_KEY='%s'\n" "$key" > "$tmp"
+skipped=
+for name in POLAR_ACCESS_TOKEN POLAR_ORGANIZATION_ID POLAR_WEBHOOK_SECRET; do
+  IFS= read -rs -p "$name (Enter skips billing for now): " value < /dev/tty
+  echo >&2
+  case $value in
+    *"'"* | *\\)
+      echo "$name: holds a single quote or ends with a backslash" >&2
+      exit 1 ;;
+  esac
+  [ -n "$value" ] || skipped="$skipped $name"
+  printf "%s='%s'\n" "$name" "$value" >> "$tmp"
+done
+printf "POLAR_ENVIRONMENT='production'\n" >> "$tmp"
+mv "$tmp" "$file"
+echo "wrote $file"
+if [ -n "$skipped" ]; then
+  echo "left empty:$skipped" >&2
+fi
+EOF
+```
+
+Compose reads a single-quoted value literally, but a backslash before a quote escapes it. So the block refuses a value that holds a single quote or ends with a backslash. Change `production` to `sandbox` in the file to use the Polar sandbox. To add the Polar values later, put each one between the empty quotes on its line in the file, as the rules below describe, then run the start command in step 6.
+
 6. Start the production stack:
    ```bash
-   docker compose up -d --build
+   sudo docker compose --env-file /etc/pylaunchpad/compose-secrets up -d --build
    ```
+7. Check the result without printing a value:
+   ```bash
+   sudo stat -c '%a %U:%G %n' /etc/pylaunchpad /etc/pylaunchpad/compose-secrets
+   sudo cut -d= -f1 /etc/pylaunchpad/compose-secrets
+   sudo docker compose --env-file /etc/pylaunchpad/compose-secrets exec app \
+     python -c "import sys; from pylaunchpad.config import settings; sys.exit(len(settings.SECRET_KEY) < 32 or settings.SECRET_KEY.startswith('pylaunchpad_insecure'))"
+   echo "secret key check exit: $?"
+   ```
+   Expect `700 root:root` and `600 root:root`, the five variable names, and exit 0.
+
+Rules for later operations:
+
+- Run every `docker compose` command for this stack as `sudo docker compose --env-file /etc/pylaunchpad/compose-secrets ...`, including after `git pull`. Without `--env-file`, compose reads a `.env` in the project folder if one exists, and otherwise stops with `SECRET_KEY is not set`.
+- Do not run `docker compose config` or `docker inspect` on the server for this stack. Both print the secret values.
+- To change a Polar value, edit the file as root (for example `sudo nano /etc/pylaunchpad/compose-secrets`), keep the `NAME='value'` form and the quoting rule in step 5, then run the start command in step 6. Keep `SECRET_KEY`: a new key invalidates every issued token, so all users have to sign in again.
+- If an earlier version of this guide made you create a `.env` file in the checkout, delete it: `rm -f .env`.
 
 ---
 

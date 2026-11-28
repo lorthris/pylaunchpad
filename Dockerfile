@@ -25,6 +25,7 @@ RUN addgroup --system --gid 1001 appgroup && \
 # Copy installed Python packages from builder
 COPY --from=builder /root/.local /home/appuser/.local
 ENV PATH=/home/appuser/.local/bin:$PATH
+ENV ENVIRONMENT=production
 
 # Copy application code
 COPY pylaunchpad /app/pylaunchpad

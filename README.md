@@ -146,6 +146,7 @@ Test coverage includes:
 - Search engine optimisation compliance auditing and UTM tracking.
 - IndexNow instant search engine protocol submission and internal link auditing.
 - Asynchronous task worker job execution.
+- Settings checks that refuse an empty `SECRET_KEY`, and refuse the published placeholder `SECRET_KEY` and `POLAR_WEBHOOK_SECRET` outside development and testing.
 
 ---
 

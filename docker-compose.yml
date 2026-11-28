@@ -8,7 +8,7 @@ services:
       - ENVIRONMENT=production
       - DEBUG=false
       - DATABASE_URL=sqlite:////app/data/pylaunchpad.db
-      - SECRET_KEY=${SECRET_KEY}
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is not set, pass --env-file /etc/pylaunchpad/compose-secrets}
       - POLAR_ACCESS_TOKEN=${POLAR_ACCESS_TOKEN}
       - POLAR_ORGANIZATION_ID=${POLAR_ORGANIZATION_ID}
       - POLAR_WEBHOOK_SECRET=${POLAR_WEBHOOK_SECRET}
