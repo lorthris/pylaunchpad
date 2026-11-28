@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import time
+import pytest
 from pylaunchpad.config import settings
 from pylaunchpad.billing.webhooks import verify_webhook_signature
 from pylaunchpad.models.user import User
@@ -147,6 +148,128 @@ def test_subscription_lifecycle_webhook(client, db_session):
 
     db_session.refresh(sub)
     assert sub.status == "canceled"
+
+
+def _post_signed_webhook(client, event: dict):
+    body = json.dumps(event).encode("utf-8")
+    headers = _generate_valid_webhook_headers(body, settings.POLAR_WEBHOOK_SECRET)
+    return client.post("/api/v1/webhooks/polar", content=body, headers=headers)
+
+
+def _order_event(order_id: str, email: str) -> dict:
+    return {
+        "type": "order.created",
+        "data": {
+            "id": order_id,
+            "customer": {"id": f"cust_{order_id}", "email": email},
+            "product": {"id": "prod_pro", "name": "Pro"},
+            "amount": 2900,
+            "currency": "usd",
+        },
+    }
+
+
+def _email_derived_password(email: str) -> str:
+    return base64.b64encode(hashlib.sha256(email.encode()).digest()).decode()
+
+
+def test_webhook_created_account_cannot_sign_in_with_email_derived_password(client, db_session):
+    email = "buyer@outsider-knows.com"
+    assert _post_signed_webhook(client, _order_event("order_derive_1", email)).status_code == 200
+
+    user = db_session.query(User).filter(User.email == email).first()
+    assert user is not None
+    assert user.polar_customer_id == "cust_order_derive_1"
+    order = db_session.query(Order).filter(Order.polar_order_id == "order_derive_1").first()
+    assert order is not None and order.user_id == user.id
+
+    derived = _email_derived_password(email)
+    json_login = client.post("/api/v1/auth/login", json={"email": email, "password": derived})
+    assert json_login.status_code == 401
+    form_login = client.post("/api/v1/auth/token", data={"username": email, "password": derived})
+    assert form_login.status_code == 401
+    # Registering cannot take over the account either; there is no claim flow.
+    register = client.post("/api/v1/auth/register", json={"email": email, "password": "attacker-pw-123"})
+    assert register.status_code == 400
+
+
+def test_repeat_webhooks_for_same_email_do_not_reset_password(client, db_session):
+    email = "repeat@buyer.com"
+    assert _post_signed_webhook(client, _order_event("order_repeat_1", email)).status_code == 200
+    user = db_session.query(User).filter(User.email == email).first()
+    first_hash = user.hashed_password
+
+    assert _post_signed_webhook(client, _order_event("order_repeat_2", email)).status_code == 200
+    sub_event = {
+        "type": "subscription.active",
+        "data": {"id": "sub_repeat_1", "customer": {"email": email}, "product_id": "p", "status": "active"},
+    }
+    assert _post_signed_webhook(client, sub_event).status_code == 200
+
+    db_session.refresh(user)
+    assert user.hashed_password == first_hash
+    assert db_session.query(Order).filter(Order.user_id == user.id).count() == 2
+    assert db_session.query(User).filter(User.email == email).count() == 1
+
+
+def test_webhook_for_registered_user_keeps_their_password(client, db_session):
+    email = "registered@buyer.com"
+    password = "their-own-password-1"
+    assert client.post("/api/v1/auth/register", json={"email": email, "password": password}).status_code == 201
+    user = db_session.query(User).filter(User.email == email).first()
+    registered_hash = user.hashed_password
+
+    assert _post_signed_webhook(client, _order_event("order_registered_1", email)).status_code == 200
+
+    db_session.refresh(user)
+    assert user.hashed_password == registered_hash
+    assert db_session.query(Order).filter(Order.polar_order_id == "order_registered_1").one().user_id == user.id
+    assert client.post("/api/v1/auth/login", json={"email": email, "password": password}).status_code == 200
+
+
+def _no_headers(body: bytes) -> dict:
+    return {"Content-Type": "application/json"}
+
+
+def _wrong_signature(body: bytes) -> dict:
+    headers = _generate_valid_webhook_headers(body, settings.POLAR_WEBHOOK_SECRET)
+    headers["webhook-signature"] = "v1," + base64.b64encode(b"\x00" * 32).decode()
+    return headers
+
+
+def _stale_timestamp(body: bytes) -> dict:
+    return _generate_valid_webhook_headers(body, settings.POLAR_WEBHOOK_SECRET, timestamp_offset=-600)
+
+
+def _signed_with_other_secret(body: bytes) -> dict:
+    return _generate_valid_webhook_headers(body, "whsec_" + base64.b64encode(b"not-the-secret").decode())
+
+
+@pytest.mark.parametrize(
+    "make_headers", [_no_headers, _wrong_signature, _stale_timestamp, _signed_with_other_secret]
+)
+def test_rejected_webhook_never_reaches_user_creation(client, db_session, make_headers):
+    email = "unsigned@attacker.com"
+    body = json.dumps(_order_event("order_unsigned_1", email)).encode("utf-8")
+
+    response = client.post("/api/v1/webhooks/polar", content=body, headers=make_headers(body))
+
+    assert db_session.query(User).filter(User.email == email).count() == 0
+    assert db_session.query(Order).filter(Order.polar_order_id == "order_unsigned_1").count() == 0
+    assert response.status_code == 403
+
+
+def test_webhook_rejected_when_secret_unconfigured(client, db_session, monkeypatch):
+    email = "nosecret@attacker.com"
+    body = json.dumps(_order_event("order_nosecret_1", email)).encode("utf-8")
+    headers = _generate_valid_webhook_headers(body, settings.POLAR_WEBHOOK_SECRET)
+    monkeypatch.setattr(settings, "POLAR_WEBHOOK_SECRET", None)
+
+    response = client.post("/api/v1/webhooks/polar", content=body, headers=headers)
+
+    assert db_session.query(User).filter(User.email == email).count() == 0
+    assert db_session.query(Order).filter(Order.polar_order_id == "order_nosecret_1").count() == 0
+    assert response.status_code == 403
 
 
 def test_validate_license_endpoint(client, monkeypatch):

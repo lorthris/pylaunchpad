@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import logging
+import secrets
 import time
 from typing import Dict, Any, Optional
 from sqlalchemy.orm import Session
@@ -99,11 +100,11 @@ def _get_or_create_user(customer_email: str, customer_id: Optional[str], db: Ses
     """Retrieve existing user by email or create a placeholder customer account."""
     user = db.query(User).filter(User.email == customer_email).first()
     if not user:
-        # Create unverified user account with random password
-        random_pw = hash_password(base64.b64encode(hashlib.sha256(customer_email.encode()).digest()).decode())
+        # Nobody learns this password: the product has no set-password flow yet,
+        # so the account cannot sign in until one exists.
         user = User(
             email=customer_email,
-            hashed_password=random_pw,
+            hashed_password=hash_password(secrets.token_urlsafe(32)),
             full_name=customer_email.split("@")[0],
             is_active=True,
             is_verified=False,
