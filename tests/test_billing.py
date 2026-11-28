@@ -150,10 +150,13 @@ def test_subscription_lifecycle_webhook(client, db_session):
     assert sub.status == "canceled"
 
 
-def _post_signed_webhook(client, event: dict):
+def _post_processed_webhook(client, event: dict) -> None:
     body = json.dumps(event).encode("utf-8")
     headers = _generate_valid_webhook_headers(body, settings.POLAR_WEBHOOK_SECRET)
-    return client.post("/api/v1/webhooks/polar", content=body, headers=headers)
+    response = client.post("/api/v1/webhooks/polar", content=body, headers=headers)
+    # The route answers 200 even when dispatch ignores the event or reports an error.
+    assert response.status_code == 200
+    assert response.json()["result"]["status"] == "success"
 
 
 def _order_event(order_id: str, email: str) -> dict:
@@ -175,7 +178,7 @@ def _email_derived_password(email: str) -> str:
 
 def test_webhook_created_account_cannot_sign_in_with_email_derived_password(client, db_session):
     email = "buyer@outsider-knows.com"
-    assert _post_signed_webhook(client, _order_event("order_derive_1", email)).status_code == 200
+    _post_processed_webhook(client, _order_event("order_derive_1", email))
 
     user = db_session.query(User).filter(User.email == email).first()
     assert user is not None
@@ -195,18 +198,20 @@ def test_webhook_created_account_cannot_sign_in_with_email_derived_password(clie
 
 def test_repeat_webhooks_for_same_email_do_not_reset_password(client, db_session):
     email = "repeat@buyer.com"
-    assert _post_signed_webhook(client, _order_event("order_repeat_1", email)).status_code == 200
+    _post_processed_webhook(client, _order_event("order_repeat_1", email))
     user = db_session.query(User).filter(User.email == email).first()
     first_hash = user.hashed_password
 
-    assert _post_signed_webhook(client, _order_event("order_repeat_2", email)).status_code == 200
+    _post_processed_webhook(client, _order_event("order_repeat_2", email))
     sub_event = {
         "type": "subscription.active",
         "data": {"id": "sub_repeat_1", "customer": {"email": email}, "product_id": "p", "status": "active"},
     }
-    assert _post_signed_webhook(client, sub_event).status_code == 200
+    _post_processed_webhook(client, sub_event)
 
     db_session.refresh(user)
+    subscriptions = db_session.query(Subscription).filter(Subscription.polar_subscription_id == "sub_repeat_1").all()
+    assert [s.user_id for s in subscriptions] == [user.id]
     assert user.hashed_password == first_hash
     assert db_session.query(Order).filter(Order.user_id == user.id).count() == 2
     assert db_session.query(User).filter(User.email == email).count() == 1
@@ -219,7 +224,7 @@ def test_webhook_for_registered_user_keeps_their_password(client, db_session):
     user = db_session.query(User).filter(User.email == email).first()
     registered_hash = user.hashed_password
 
-    assert _post_signed_webhook(client, _order_event("order_registered_1", email)).status_code == 200
+    _post_processed_webhook(client, _order_event("order_registered_1", email))
 
     db_session.refresh(user)
     assert user.hashed_password == registered_hash
