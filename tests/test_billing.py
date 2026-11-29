@@ -6,7 +6,7 @@ import hmac
 import json
 import time
 import pytest
-from pylaunchpad.config import settings
+from pylaunchpad.config import settings, webhook_hmac_keys
 from pylaunchpad.billing.webhooks import verify_webhook_signature
 from pylaunchpad.models.user import User
 from pylaunchpad.models.billing import Order, Subscription
@@ -17,15 +17,7 @@ def _generate_valid_webhook_headers(body_bytes: bytes, secret: str, timestamp_of
     msg_id = "msg_test_123456"
     msg_timestamp = str(int(time.time()) + timestamp_offset)
 
-    if secret.startswith("whsec_"):
-        raw_b64 = secret[6:]
-        padding = 4 - (len(raw_b64) % 4)
-        if padding != 4:
-            raw_b64 += "=" * padding
-        secret_bytes = base64.b64decode(raw_b64)
-    else:
-        secret_bytes = secret.encode("utf-8")
-
+    secret_bytes = webhook_hmac_keys(secret)[0]
     signed_payload = f"{msg_id}.{msg_timestamp}.".encode("utf-8") + body_bytes
     signature = base64.b64encode(
         hmac.new(secret_bytes, signed_payload, hashlib.sha256).digest()

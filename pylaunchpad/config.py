@@ -1,6 +1,7 @@
 """Application configuration settings for PyLaunchpad."""
 
 import base64
+import re
 from typing import List, Optional
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,15 +31,22 @@ _SET_KEY_HINT = (
 _QUOTES = ("'", '"')
 
 
-def webhook_hmac_key(secret: str) -> bytes:
-    """Return the HMAC key that billing.webhooks.verify_webhook_signature derives from a secret."""
+def webhook_hmac_keys(secret: str) -> tuple[bytes, ...]:
+    raw = secret.encode("utf-8")
     if not secret.startswith("whsec_"):
-        return secret.encode("utf-8")
-    encoded = secret[len("whsec_"):]
+        return (raw,)
+    encoded = secret.removeprefix("whsec_")
+    if not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", encoded):
+        raise ValueError("POLAR_WEBHOOK_SECRET has an invalid Base64 suffix.")
+    # Some legacy secrets contain Base64 characters but cannot encode a byte string.
+    if "=" not in encoded and len(encoded) % 4 == 1:
+        return (raw,)
+    padded = encoded if "=" in encoded else encoded + "=" * (-len(encoded) % 4)
     try:
-        return base64.b64decode(encoded + "=" * (-len(encoded) % 4))
+        decoded = base64.b64decode(padded, validate=True)
     except ValueError:
-        return secret.encode("utf-8")
+        raise ValueError("POLAR_WEBHOOK_SECRET has an invalid Base64 suffix.") from None
+    return decoded, raw
 
 
 def _unwrapped(value: str) -> str:
@@ -137,19 +145,19 @@ class Settings(BaseSettings):
             raise ValueError(f"POLAR_WEBHOOK_SECRET {webhook_mistake}.")
         if placeholders_allowed:
             return self
-        hmac_key = webhook_hmac_key(webhook_secret)
-        if len(hmac_key) < WEBHOOK_KEY_MIN_BYTES:
-            raise ValueError(
-                f"POLAR_WEBHOOK_SECRET gives a webhook signing key of {len(hmac_key)} bytes, "
-                f"under the {WEBHOOK_KEY_MIN_BYTES} needed to stop forged webhooks, which "
-                f"ENVIRONMENT={self.ENVIRONMENT!r} does not allow. {set_webhook_hint}"
-            )
-        # HMAC pads a short key with zero bytes, so a key of only zero bytes signs like the empty key.
-        if not hmac_key.strip(b"\0"):
-            raise ValueError(
-                "POLAR_WEBHOOK_SECRET gives a webhook signing key of only zero bytes, which signs "
-                f"like an empty key, so ENVIRONMENT={self.ENVIRONMENT!r} does not allow it. {set_webhook_hint}"
-            )
+        for hmac_key in webhook_hmac_keys(webhook_secret):
+            if len(hmac_key) < WEBHOOK_KEY_MIN_BYTES:
+                raise ValueError(
+                    f"POLAR_WEBHOOK_SECRET gives a webhook signing key of {len(hmac_key)} bytes, "
+                    f"under the {WEBHOOK_KEY_MIN_BYTES} needed to stop forged webhooks, which "
+                    f"ENVIRONMENT={self.ENVIRONMENT!r} does not allow. {set_webhook_hint}"
+                )
+            # HMAC pads a short key with zero bytes, so a key of only zero bytes signs like the empty key.
+            if not hmac_key.strip(b"\0"):
+                raise ValueError(
+                    "POLAR_WEBHOOK_SECRET gives a webhook signing key of only zero bytes, which signs "
+                    f"like an empty key, so ENVIRONMENT={self.ENVIRONMENT!r} does not allow it. {set_webhook_hint}"
+                )
         return self
 
 

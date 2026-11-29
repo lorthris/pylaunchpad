@@ -1,7 +1,6 @@
 """Polar.sh webhook verification and event processing."""
 
 import base64
-import hashlib
 import hmac
 import logging
 import secrets
@@ -9,7 +8,7 @@ import time
 from typing import Dict, Any, Optional
 from sqlalchemy.orm import Session
 
-from pylaunchpad.config import settings
+from pylaunchpad.config import settings, webhook_hmac_keys
 from pylaunchpad.models.user import User
 from pylaunchpad.models.billing import Order, Subscription
 from pylaunchpad.auth.security import hash_password
@@ -25,7 +24,7 @@ def verify_webhook_signature(
     secret: Optional[str] = None,
 ) -> bool:
     """Verify Standard Webhooks / Svix signature sent by Polar.sh."""
-    signing_secret = secret or settings.POLAR_WEBHOOK_SECRET
+    signing_secret = settings.POLAR_WEBHOOK_SECRET if secret is None else secret
     if not signing_secret:
         logger.warning("POLAR_WEBHOOK_SECRET is not configured; cannot verify signature")
         return False
@@ -51,34 +50,19 @@ def verify_webhook_signature(
         logger.warning("Invalid webhook timestamp: %s", msg_timestamp)
         return False
 
-    # Decode secret key
     try:
-        if signing_secret.startswith("whsec_"):
-            raw_b64 = signing_secret[6:]
-            padding = 4 - (len(raw_b64) % 4)
-            if padding != 4:
-                raw_b64 += "=" * padding
-            secret_bytes = base64.b64decode(raw_b64)
-        else:
-            secret_bytes = signing_secret.encode("utf-8")
-    except Exception:
-        secret_bytes = signing_secret.encode("utf-8")
+        keys = webhook_hmac_keys(signing_secret)
+    except ValueError:
+        logger.warning("Invalid Polar webhook signing secret")
+        return False
 
-    # Compute expected signature
     signed_payload = f"{msg_id}.{msg_timestamp}.".encode("utf-8") + body
-    expected_hmac = hmac.new(secret_bytes, signed_payload, hashlib.sha256).digest()
-    expected_sig = base64.b64encode(expected_hmac).decode("utf-8")
-
-    # The header may contain multiple space-delimited signatures like "v1,sig1 v1,sig2"
-    passed = False
-    for item in msg_signature.split(" "):
-        if item.startswith("v1,"):
-            candidate = item[3:]
-            if hmac.compare_digest(expected_sig, candidate):
-                passed = True
-                break
-
-    return passed
+    signatures = [item[3:] for item in msg_signature.split() if item.startswith("v1,") and item.isascii()]
+    for key in keys:
+        expected = base64.b64encode(hmac.digest(key, signed_payload, "sha256")).decode("ascii")
+        if any(hmac.compare_digest(expected, candidate) for candidate in signatures):
+            return True
+    return False
 
 
 def process_webhook_event(event_type: str, data: Dict[str, Any], db: Session) -> Dict[str, Any]:

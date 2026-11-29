@@ -1,7 +1,6 @@
 """Tests for the signing-secret rules that Settings enforces at load."""
 
 import base64
-import hashlib
 import hmac
 import re
 import time
@@ -15,7 +14,7 @@ from pylaunchpad.config import (
     DEVELOPMENT_SECRET_KEY,
     SECRET_KEY_MIN_LENGTH,
     Settings,
-    webhook_hmac_key,
+    webhook_hmac_keys,
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -218,7 +217,7 @@ WEAK_WEBHOOK_SECRETS = {
 
 @pytest.mark.parametrize("secret", WEAK_WEBHOOK_SECRETS.values(), ids=WEAK_WEBHOOK_SECRETS.keys())
 def test_weak_webhook_key_is_refused_in_production(load, secret):
-    with pytest.raises(ValidationError, match="POLAR_WEBHOOK_SECRET gives a webhook signing key of"):
+    with pytest.raises(ValidationError, match="POLAR_WEBHOOK_SECRET (gives a webhook signing key of|has an invalid Base64 suffix)"):
         load(SECRET_KEY=STRONG_KEY, ENVIRONMENT="production", POLAR_WEBHOOK_SECRET=secret)
 
 
@@ -242,20 +241,22 @@ def test_strong_webhook_key_is_accepted_in_production(load, secret):
     assert load(SECRET_KEY=STRONG_KEY, ENVIRONMENT="production", POLAR_WEBHOOK_SECRET=secret)
 
 
-@pytest.mark.parametrize(
-    "secret",
-    [*WEAK_WEBHOOK_SECRETS.values(), *STRONG_WEBHOOK_SECRETS.values(), "whsec_é" + "a" * 30],
-)
-def test_checked_key_is_the_key_the_webhook_verifier_uses(secret):
-    body = b'{"type": "test.ping"}'
-    msg_id, timestamp = "msg_parity", str(int(time.time()))
-    signature = hmac.new(webhook_hmac_key(secret), f"{msg_id}.{timestamp}.".encode() + body, hashlib.sha256)
-    headers = {
-        "webhook-id": msg_id,
-        "webhook-timestamp": timestamp,
-        "webhook-signature": "v1," + base64.b64encode(signature.digest()).decode(),
-    }
-    assert verify_webhook_signature(body, headers, secret=secret) is True
+@pytest.mark.parametrize("legacy", [False, True])
+def test_both_polar_signing_schemes(load, legacy):
+    binary_key = bytes(range(32))
+    secret = "whsec_" + base64.b64encode(binary_key).decode()
+    settings = load(SECRET_KEY=STRONG_KEY, ENVIRONMENT="production", POLAR_WEBHOOK_SECRET=secret)
+    key = secret.encode() if legacy else binary_key
+    assert key in webhook_hmac_keys(settings.POLAR_WEBHOOK_SECRET)
+    body = b'{"type":"test.ping"}'
+    timestamp = str(int(time.time()))
+    signature = hmac.digest(key, f"msg.{timestamp}.".encode() + body, "sha256")
+    headers = {"webhook-id": "msg", "webhook-timestamp": timestamp,
+               "webhook-signature": "v1," + base64.b64encode(signature).decode()}
+    assert verify_webhook_signature(body, headers, secret)
+    assert not verify_webhook_signature(body, headers, "whsec_" + "b" * 32)
+    assert not verify_webhook_signature(body, headers, secret + "!")
+    assert not verify_webhook_signature(body, headers, "")
 
 
 @pytest.mark.parametrize(
