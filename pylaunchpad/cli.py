@@ -72,7 +72,7 @@ DEFAULT_RATE_LIMIT_PER_MINUTE=60
 
     env_file.write_text(env_content, encoding="utf-8")
     print(f"[+] Created environment configuration: {env_file}")
-    print(f"[+] Secret key generated: {secret_key[:8]}...")
+    print("[+] Generated a signing key in .env")
     print(f"[+] Database target: {db_url}")
     print("-" * 70)
     print("Next steps:")
@@ -94,7 +94,7 @@ def verify_license(args: argparse.Namespace) -> int:
         print("Error: License key cannot be empty.")
         return 1
 
-    print(f"Verifying PyLaunchpad Pro license key: {key}...")
+    print("Verifying PyLaunchpad Pro licence key...")
     import httpx
     try:
         r = httpx.post(
@@ -105,7 +105,7 @@ def verify_license(args: argparse.Namespace) -> int:
         if r.status_code == 200 and r.json().get("status") == "granted":
             print("[+] Licence valid and active! Thank you for supporting PyLaunchpad.")
             return 0
-        print(f"[-] Validation failed: Status {r.status_code}. Response: {r.text}")
+        print(f"[-] Validation failed: Status {r.status_code}.")
         return 1
     except Exception as exc:
         print(f"[-] Error connecting to Polar API: {exc}")

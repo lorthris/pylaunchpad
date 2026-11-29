@@ -14,8 +14,8 @@ def test_cli_generate_secret_key():
     assert key1 != key2
 
 
-def test_cli_init_project(tmp_path, monkeypatch):
-    """Test project initialization and .env file generation."""
+def test_cli_init_project(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("pylaunchpad.cli.generate_secret_key", lambda: "~" * 43)
     monkeypatch.chdir(tmp_path)
     args = argparse.Namespace(name="TestSaaS", database="sqlite", force=False)
     exit_code = init_project(args)
@@ -25,7 +25,10 @@ def test_cli_init_project(tmp_path, monkeypatch):
     assert env_path.exists()
     content = env_path.read_text(encoding="utf-8")
     assert 'APP_NAME="TestSaaS"' in content
-    assert "SECRET_KEY=" in content
+    assert f'SECRET_KEY="{"~" * 43}"' in content
+    output = capsys.readouterr()
+    assert "~" not in output.out + output.err
+    assert "signing key in .env" in output.out
     assert "DATABASE_URL=" in content
 
     # Running again without --force should fail cleanly
