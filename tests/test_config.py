@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from pylaunchpad.billing.webhooks import verify_webhook_signature
 from pylaunchpad.config import (
     DEVELOPMENT_SECRET_KEY,
+    SECRET_KEY_MIN_LENGTH,
     Settings,
     webhook_hmac_key,
 )
@@ -98,6 +99,15 @@ def test_refusal_does_not_print_other_settings_values(load):
     message = str(refused.value)
     assert "input_value" not in message
     assert sentinel[-12:] not in message
+
+
+def test_secret_key_minimum(load):
+    short = "x" * (SECRET_KEY_MIN_LENGTH - 1)
+    with pytest.raises(ValidationError, match=f"SECRET_KEY must contain at least {SECRET_KEY_MIN_LENGTH}"):
+        load(ENVIRONMENT="production", SECRET_KEY=short)
+    for environment in ["development", "production"]:
+        assert load(ENVIRONMENT=environment, SECRET_KEY=short + "x")
+    assert load(ENVIRONMENT="development", SECRET_KEY=short)
 
 
 def test_strong_secret_key_is_accepted_in_production(load):

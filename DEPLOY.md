@@ -153,7 +153,7 @@ Earlier versions of this guide put the secrets in a `.env` in the project folder
    sudo docker compose --env-file /etc/pylaunchpad/compose-secrets run --rm --no-deps --build app \
      python -c "import pylaunchpad.config" && echo "settings ok"
    ```
-   If it names a variable, correct that line in the file and run the check again. This version refuses a `POLAR_WEBHOOK_SECRET` that gives a signing key under 24 bytes. If it refuses yours, open the webhook in the Polar dashboard under **Settings** -> **Webhooks**, click **Reset Secret**, put the new secret in the file and run the check again. Polar signs with the new secret at once, and the running app refuses webhooks until step 4, so reset the secret just before step 4.
+   If it names a variable, correct that line in the file and run the check again. Production requires a `SECRET_KEY` of at least 32 characters. Replacing a short key signs users out. This version refuses a `POLAR_WEBHOOK_SECRET` that gives a signing key under 24 bytes. If it refuses yours, open the webhook in the Polar dashboard under **Settings** -> **Webhooks**, click **Reset Secret**, put the new secret in the file and run the check again. Polar signs with the new secret at once, and the running app refuses webhooks until step 4, so reset the secret just before step 4.
 4. Run the start command in step 6 and the checks in step 7. Delete `.env` only when they pass: `rm .env`.
 
 ---

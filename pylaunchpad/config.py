@@ -21,6 +21,7 @@ PLACEHOLDER_ENVIRONMENTS = frozenset({"development", "testing"})
 
 # The Standard Webhooks minimum for a symmetric signing secret.
 WEBHOOK_KEY_MIN_BYTES = 24
+SECRET_KEY_MIN_LENGTH = 32
 
 _SET_KEY_HINT = (
     "Set SECRET_KEY to a random value, for example the output of "
@@ -122,6 +123,9 @@ class Settings(BaseSettings):
         key_mistake = _padding_mistake(self.SECRET_KEY)
         if key_mistake:
             raise ValueError(f"SECRET_KEY {key_mistake}.")
+
+        if not placeholders_allowed and len(self.SECRET_KEY) < SECRET_KEY_MIN_LENGTH:
+            raise ValueError(f"SECRET_KEY must contain at least {SECRET_KEY_MIN_LENGTH} characters. {_SET_KEY_HINT}")
 
         webhook_secret = self.POLAR_WEBHOOK_SECRET
         if not webhook_secret:
