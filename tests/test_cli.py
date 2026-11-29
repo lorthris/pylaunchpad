@@ -15,7 +15,8 @@ def test_cli_generate_secret_key():
 
 
 def test_cli_init_project(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr("pylaunchpad.cli.generate_secret_key", lambda: "~" * 43)
+    sentinel = "~" * 43
+    monkeypatch.setattr("pylaunchpad.cli.generate_secret_key", lambda: sentinel)
     monkeypatch.chdir(tmp_path)
     args = argparse.Namespace(name="TestSaaS", database="sqlite", force=False)
     exit_code = init_project(args)
@@ -25,7 +26,7 @@ def test_cli_init_project(tmp_path, monkeypatch, capsys):
     assert env_path.exists()
     content = env_path.read_text(encoding="utf-8")
     assert 'APP_NAME="TestSaaS"' in content
-    assert f'SECRET_KEY="{"~" * 43}"' in content
+    assert f'SECRET_KEY="{sentinel}"' in content
     output = capsys.readouterr()
     assert "~" not in output.out + output.err
     assert "signing key in .env" in output.out

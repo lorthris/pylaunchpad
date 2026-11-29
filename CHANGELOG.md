@@ -1,6 +1,17 @@
 # Release notes
 
-## Unreleased
+## v1.1.0
+
+Customers can set their first password or recover their account by email. Billing access
+requires a verified email address. Setting a password retires earlier sessions and API keys.
+Inactive accounts cannot use a bearer token.
+
+Polar webhooks accept both supported signature schemes and recover when simultaneous
+deliveries create the same customer. Production requires a signing key of at least 32
+characters. The CLI keeps generated keys out of terminal output.
+
+Pro ZIPs now carry the commercial licence at the root and use files from the tagged
+revision. The ZIP, checksum and manifest were also replaced for v1.0.0 through v1.0.4.
 
 ### Upgrade existing deployments
 

@@ -6,6 +6,8 @@ from typing import List, Optional
 from pydantic import EmailStr, Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from pylaunchpad import __version__
+
 DEVELOPMENT_SECRET_KEY = "pylaunchpad_insecure_development_secret_key_replace_in_prod"
 
 # Published in the source, .env.example and docs/docs.html, so anyone can sign with them.
@@ -69,7 +71,7 @@ class Settings(BaseSettings):
 
     # Application settings
     APP_NAME: str = "PyLaunchpad"
-    APP_VERSION: str = "1.0.4"
+    APP_VERSION: str = __version__
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
     HOST: str = "0.0.0.0"

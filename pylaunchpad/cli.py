@@ -5,6 +5,8 @@ import secrets
 import sys
 from pathlib import Path
 
+from pylaunchpad import __version__
+
 
 BANNER = r"""
   ____        _                              _                 _ 
@@ -47,7 +49,7 @@ def init_project(args: argparse.Namespace) -> int:
 ENVIRONMENT=development
 DEBUG=True
 APP_NAME="{app_name}"
-APP_VERSION="1.0.4"
+APP_VERSION="{__version__}"
 HOST="0.0.0.0"
 PORT=8000
 

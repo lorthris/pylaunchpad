@@ -333,16 +333,22 @@ def test_buyer_can_set_password_once(client, db_session, monkeypatch):
     monkeypatch.setattr(settings, "RECOVERY_BASE_URL", "https://app.example.com")
     monkeypatch.setattr(settings, "SMTP_FROM", "support@example.com")
     monkeypatch.setattr(settings, "SMTP_HOST", "mail.example.com")
-    messages = []
-    monkeypatch.setattr(recovery, "send_link", lambda to, link: messages.append((to, link)))
+    from unittest.mock import MagicMock
+
+    smtp = MagicMock()
+    monkeypatch.setattr(recovery.smtplib, "SMTP_SSL", smtp)
     email = "direct@example.com"
     _post_processed_webhook(client, _order_event("direct", email))
     assert client.get("/reset-password").status_code == 200
     send = "/api/v1/auth/forgot-password"
     for address in ["unknown@example.com", email, email]:
         assert client.post(send, json={"email": address}).status_code == 202
-    [(recipient, link)] = messages
-    assert recipient == email and link.startswith("https://app.example.com/reset-password#")
+    send_message = smtp.return_value.__enter__.return_value.send_message
+    send_message.assert_called_once()
+    message = send_message.call_args.args[0]
+    link = message.get_content().strip().splitlines()[-1]
+    assert message["From"] == settings.SMTP_FROM
+    assert message["To"] == email and link.startswith("https://app.example.com/reset-password#")
     payload = {"token": link.split("#")[1], "password": "a new password"}
     reset = "/api/v1/auth/reset-password"
     with monkeypatch.context() as clock:
