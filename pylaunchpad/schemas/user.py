@@ -51,3 +51,12 @@ class TokenPayload(BaseModel):
     """Decoded JWT payload data."""
     sub: str
     exp: int
+
+
+class RecoveryEmail(BaseModel):
+    email: EmailStr
+
+
+class NewPassword(BaseModel):
+    token: str = Field(min_length=1, max_length=256)
+    password: str = Field(min_length=8, max_length=128)

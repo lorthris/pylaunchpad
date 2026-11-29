@@ -3,7 +3,7 @@
 import base64
 import re
 from typing import List, Optional
-from pydantic import Field, model_validator
+from pydantic import EmailStr, Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEVELOPMENT_SECRET_KEY = "pylaunchpad_insecure_development_secret_key_replace_in_prod"
@@ -83,6 +83,13 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
 
+    RECOVERY_BASE_URL: Optional[HttpUrl] = None
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = Field(default=465, ge=1, le=65535)
+    SMTP_FROM: Optional[EmailStr] = None
+    SMTP_USERNAME: Optional[str] = None
+    SMTP_PASSWORD: Optional[SecretStr] = None
+
     # Database
     DATABASE_URL: str = Field(
         default="sqlite:///./pylaunchpad.db",
@@ -113,6 +120,8 @@ class Settings(BaseSettings):
     def _refuse_unusable_signing_secrets(self) -> "Settings":
         # Messages name the variable and the mistake, never the value.
         placeholders_allowed = self.ENVIRONMENT in PLACEHOLDER_ENVIRONMENTS
+        if self.RECOVERY_BASE_URL and self.RECOVERY_BASE_URL.scheme != "https" and not placeholders_allowed:
+            raise ValueError("RECOVERY_BASE_URL must use HTTPS in production.")
         placeholder_refusal = (
             f"is a published placeholder, which ENVIRONMENT={self.ENVIRONMENT!r} does not allow."
         )

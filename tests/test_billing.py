@@ -326,3 +326,29 @@ def test_concurrent_first_purchase_uses_committed_user(tmp_path):
         user = losing.query(User).one()
         assert {order.polar_order_id for order in user.orders} == {"first", "other"}
     engine.dispose()
+
+def test_buyer_can_set_password_once(client, db_session, monkeypatch):
+    from pylaunchpad.auth import recovery
+
+    monkeypatch.setattr(settings, "RECOVERY_BASE_URL", "https://app.example.com")
+    monkeypatch.setattr(settings, "SMTP_FROM", "support@example.com")
+    monkeypatch.setattr(settings, "SMTP_HOST", "mail.example.com")
+    messages = []
+    monkeypatch.setattr(recovery, "send_link", lambda to, link: messages.append((to, link)))
+    email = "direct@example.com"
+    _post_processed_webhook(client, _order_event("direct", email))
+    assert client.get("/reset-password").status_code == 200
+    send = "/api/v1/auth/forgot-password"
+    for address in ["unknown@example.com", email, email]:
+        assert client.post(send, json={"email": address}).status_code == 202
+    [(recipient, link)] = messages
+    assert recipient == email and link.startswith("https://app.example.com/reset-password#")
+    payload = {"token": link.split("#")[1], "password": "a new password"}
+    reset = "/api/v1/auth/reset-password"
+    with monkeypatch.context() as clock:
+        clock.setattr(recovery.time, "time", lambda: int(payload["token"].split(".")[1]) + 1)
+        assert client.post(reset, json=payload).status_code == 400
+    assert client.post(reset, json=payload).status_code == 204
+    assert client.post(reset, json=payload).status_code == 400
+    assert client.post("/api/v1/auth/login", json={"email": email, "password": payload["password"]}).status_code == 200
+    assert db_session.query(User).filter_by(email=email).one().is_verified

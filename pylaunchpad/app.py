@@ -95,6 +95,10 @@ def create_app() -> FastAPI:
             context={"app_name": settings.APP_NAME},
         )
 
+    @app.get("/reset-password", tags=["Web Pages"])
+    async def password_page(request: Request):
+        return templates.TemplateResponse(request=request, name="reset_password.html")
+
     @app.get("/register", tags=["Web Pages"])
     async def register_page(request: Request):
         return templates.TemplateResponse(

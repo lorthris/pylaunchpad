@@ -172,3 +172,18 @@ For PostgreSQL deployments:
 ```bash
 pg_dump -U postgres -d pylaunchpad_db | gzip > backup-$(date +%Y%m%d%H%M).sql.gz
 ```
+
+## Account recovery
+
+Set `RECOVERY_BASE_URL` to the public HTTPS origin of the app, for example
+`https://app.example.com`. Set `SMTP_HOST`, `SMTP_FROM` and, if your mail
+server requires authentication, both `SMTP_USERNAME` and `SMTP_PASSWORD`
+in the deployment environment or the Compose secrets file. The sender uses
+SMTP over TLS on port 465. Set `SMTP_PORT` to change the port.
+
+Open `/reset-password` to request a link for an active account. Use a mailbox
+you control to check delivery after deployment. The link lasts 30 minutes.
+Customers who bought through a direct checkout use this page to choose their
+first password. Setting a password verifies the mailbox, ends earlier sessions
+and revokes the account's API keys. Users signed in before this upgrade need
+to sign in again.

@@ -1,5 +1,6 @@
 """FastAPI dependency injection utilities for user and API key authentication."""
 
+import hmac
 from typing import Optional
 from fastapi import Depends, HTTPException, Header, status
 from fastapi.security import OAuth2PasswordBearer
@@ -9,7 +10,7 @@ from pylaunchpad.database import get_db
 from pylaunchpad.models.base import utc_now
 from pylaunchpad.models.user import User
 from pylaunchpad.models.apikey import APIKey
-from pylaunchpad.auth.security import decode_access_token, hash_api_key
+from pylaunchpad.auth.security import decode_access_token, hash_api_key, password_binding
 
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl="/api/v1/auth/login",
@@ -44,7 +45,7 @@ def get_current_user(
         raise credentials_exception
 
     user = db.query(User).filter(User.id == user_id).first()
-    if user is None:
+    if user is None or not hmac.compare_digest(payload.get("pwd", ""), password_binding(user.hashed_password)):
         raise credentials_exception
 
     return user

@@ -1,6 +1,6 @@
 """User account database model."""
 
-from sqlalchemy import Column, String, Boolean
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
 from pylaunchpad.models.base import BaseModel
 
@@ -24,3 +24,11 @@ class User(BaseModel):
     orders = relationship("Order", back_populates="user", cascade="all, delete-orphan")
     subscriptions = relationship("Subscription", back_populates="user", cascade="all, delete-orphan")
     api_keys = relationship("APIKey", back_populates="user", cascade="all, delete-orphan")
+
+
+class RecoveryRequest(BaseModel):
+    __tablename__ = "recovery_requests"
+
+    # The user ID also serves as the primary key to serialise requests for one mailbox.
+    id = Column(Integer, ForeignKey("users.id"), primary_key=True, autoincrement=False)
+    sent_at = Column(Integer, nullable=False)

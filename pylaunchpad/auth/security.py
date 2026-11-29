@@ -56,7 +56,11 @@ def _base64url_decode(data_str: str) -> bytes:
     return base64.urlsafe_b64decode(data_str.encode("utf-8"))
 
 
-def create_access_token(subject: str, expires_delta: Optional[timedelta] = None) -> str:
+def password_binding(password_hash: str) -> str:
+    return hmac.digest(settings.SECRET_KEY.encode(), b"session:" + password_hash.encode(), "sha256").hex()
+
+
+def create_access_token(subject: str, expires_delta: Optional[timedelta] = None, *, password_hash: Optional[str] = None) -> str:
     """Create signed HMAC-SHA256 JSON Web Token (JWT)."""
     now = datetime.now(timezone.utc)
     if expires_delta:
@@ -70,6 +74,9 @@ def create_access_token(subject: str, expires_delta: Optional[timedelta] = None)
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }
+
+    if password_hash is not None:
+        payload["pwd"] = password_binding(password_hash)
 
     header_b64 = _base64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
     payload_b64 = _base64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))

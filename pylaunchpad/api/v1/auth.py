@@ -1,15 +1,19 @@
 """Authentication and user session routes."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
+from pylaunchpad.config import settings
+from pylaunchpad.auth import recovery
 from pylaunchpad.database import get_db, insert_or_existing
 from pylaunchpad.models.user import User
 from pylaunchpad.schemas.user import (
     UserCreate,
     UserRead,
     LoginRequest,
+    RecoveryEmail,
+    NewPassword,
     Token,
 )
 from pylaunchpad.auth.security import hash_password, verify_password, create_access_token
@@ -56,7 +60,7 @@ def login_json(payload: LoginRequest, db: Session = Depends(get_db)) -> Token:
             detail="Account is inactive",
         )
 
-    token = create_access_token(subject=str(user.id))
+    token = create_access_token(subject=str(user.id), password_hash=user.hashed_password)
     return Token(access_token=token, token_type="bearer")
 
 
@@ -79,7 +83,7 @@ def login_form(
             detail="Account is inactive",
         )
 
-    token = create_access_token(subject=str(user.id))
+    token = create_access_token(subject=str(user.id), password_hash=user.hashed_password)
     return Token(access_token=token, token_type="bearer")
 
 
@@ -89,3 +93,22 @@ def read_current_user_profile(
 ) -> User:
     """Retrieve profile of currently authenticated user."""
     return current_user
+
+
+@router.post("/forgot-password", status_code=202, response_model=None)
+def request_password(payload: RecoveryEmail, tasks: BackgroundTasks, db: Session = Depends(get_db)) -> None:
+    if not (settings.SMTP_HOST and settings.SMTP_FROM and settings.RECOVERY_BASE_URL):
+        raise HTTPException(status_code=503, detail="Email recovery is unavailable. Contact support.")
+    if bool(settings.SMTP_USERNAME) != bool(settings.SMTP_PASSWORD):
+        raise HTTPException(status_code=503, detail="Email recovery is unavailable. Contact support.")
+    user = db.query(User).filter_by(email=payload.email, is_active=True).first()
+    if user:
+        link = recovery.reserve_link(user, db)
+        if link:
+            tasks.add_task(recovery.send_link, user.email, link)
+
+
+@router.post("/reset-password", status_code=204)
+def reset_password(payload: NewPassword, db: Session = Depends(get_db)) -> None:
+    if not recovery.set_password(db, payload.token, payload.password):
+        raise HTTPException(status_code=400, detail="This password link has expired or is invalid.")

@@ -38,7 +38,7 @@ def test_api_key_lifecycle_and_authentication(client, db_session):
     db_session.commit()
     db_session.refresh(user)
 
-    token = create_access_token(str(user.id))
+    token = create_access_token(str(user.id), password_hash=user.hashed_password)
     auth_headers = {"Authorization": f"Bearer {token}"}
 
     # 2. Create API Key

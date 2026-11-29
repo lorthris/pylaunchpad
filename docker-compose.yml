@@ -9,6 +9,12 @@ services:
       - DEBUG=false
       - DATABASE_URL=sqlite:////app/data/pylaunchpad.db
       - SECRET_KEY=${SECRET_KEY:?SECRET_KEY is not set, pass --env-file /etc/pylaunchpad/compose-secrets}
+      - RECOVERY_BASE_URL
+      - SMTP_HOST
+      - SMTP_PORT
+      - SMTP_FROM
+      - SMTP_USERNAME
+      - SMTP_PASSWORD
       - POLAR_ACCESS_TOKEN=${POLAR_ACCESS_TOKEN}
       - POLAR_ORGANIZATION_ID=${POLAR_ORGANIZATION_ID}
       - POLAR_WEBHOOK_SECRET=${POLAR_WEBHOOK_SECRET}

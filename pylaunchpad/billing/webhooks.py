@@ -86,8 +86,6 @@ def _get_or_create_user(customer_email: str, customer_id: Optional[str], db: Ses
     lookup = db.query(User).filter(User.email == customer_email)
     user = lookup.first()
     if not user:
-        # Nobody learns this password: the product has no set-password flow yet,
-        # so the account cannot sign in until one exists.
         user = User(
             email=customer_email,
             hashed_password=hash_password(secrets.token_urlsafe(32)),
