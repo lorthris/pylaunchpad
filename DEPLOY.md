@@ -184,6 +184,6 @@ SMTP over TLS on port 465. Set `SMTP_PORT` to change the port.
 Open `/reset-password` to request a link for an active account. Use a mailbox
 you control to check delivery after deployment. The link lasts 30 minutes.
 Customers who bought through a direct checkout use this page to choose their
-first password. Setting a password verifies the mailbox, ends earlier sessions
+first password. Purchases are recorded immediately, but only a verified mailbox owner can access the billing portal, orders and subscriptions. Setting a password verifies the mailbox, ends earlier sessions
 and revokes the account's API keys. Users signed in before this upgrade need
 to sign in again.

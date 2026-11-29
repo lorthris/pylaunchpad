@@ -48,19 +48,18 @@ def get_current_user(
     if user is None or not hmac.compare_digest(payload.get("pwd", ""), password_binding(user.hashed_password)):
         raise credentials_exception
 
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Inactive user account")
     return user
 
 
-def get_current_active_user(
-    current_user: User = Depends(get_current_user),
-) -> User:
-    """Ensure authenticated user account is active."""
-    if not current_user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Inactive user account",
-        )
-    return current_user
+get_current_active_user = get_current_user
+
+
+def get_verified_user(user: User = Depends(get_current_user)) -> User:
+    if not user.is_verified:
+        raise HTTPException(status_code=403, detail="Verify your email at /reset-password to access billing.")
+    return user
 
 
 def get_api_key_user(

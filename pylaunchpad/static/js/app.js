@@ -3,6 +3,12 @@
  */
 
 const PyLaunchpad = {
+  escapeText(value) {
+    const span = document.createElement("span");
+    span.textContent = value;
+    return span.innerHTML;
+  },
+
   getToken() {
     return localStorage.getItem("pylp_token");
   },
@@ -132,8 +138,9 @@ const PyLaunchpad = {
       // 2. Fetch API keys
       this.loadApiKeys();
 
-      // 3. Fetch Orders
-      this.loadOrders();
+      document.getElementById("verify-mailbox").hidden = user.is_verified;
+      document.getElementById("orders-list").hidden = !user.is_verified;
+      if (user.is_verified) this.loadOrders();
     } catch (err) {
       console.error("Failed to load dashboard:", err);
     }
@@ -156,8 +163,8 @@ const PyLaunchpad = {
         (k) => `
       <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--border-color);">
         <div>
-          <strong>${k.name}</strong>
-          <div style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-secondary);">${k.key_prefix}...</div>
+          <strong>${this.escapeText(k.name)}</strong>
+          <div style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-secondary);">${this.escapeText(k.key_prefix)}...</div>
         </div>
         <button class="btn btn-secondary btn-sm" onclick="PyLaunchpad.revokeApiKey(${k.id})">Revoke</button>
       </div>
@@ -209,10 +216,10 @@ const PyLaunchpad = {
         (o) => `
       <div style="display: flex; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid var(--border-color);">
         <div>
-          <strong>${o.product_name}</strong>
+          <strong>${this.escapeText(o.product_name)}</strong>
           <div style="font-size: 0.8rem; color: var(--text-muted);">${new Date(o.created_at).toLocaleDateString()}</div>
         </div>
-        <div style="font-weight: 700; color: var(--accent-emerald);">$${(o.amount / 100).toFixed(2)} ${o.currency.toUpperCase()}</div>
+        <div style="font-weight: 700; color: var(--accent-emerald);">$${(o.amount / 100).toFixed(2)} ${this.escapeText(o.currency.toUpperCase())}</div>
       </div>
     `
       )

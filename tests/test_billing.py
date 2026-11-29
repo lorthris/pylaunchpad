@@ -352,3 +352,41 @@ def test_buyer_can_set_password_once(client, db_session, monkeypatch):
     assert client.post(reset, json=payload).status_code == 400
     assert client.post("/api/v1/auth/login", json={"email": email, "password": payload["password"]}).status_code == 200
     assert db_session.query(User).filter_by(email=email).one().is_verified
+
+def test_purchase_waits_for_mailbox_owner(client, db_session, monkeypatch):
+    from pylaunchpad.auth import recovery
+    from pylaunchpad.models.apikey import APIKey
+
+    monkeypatch.setattr(settings, "RECOVERY_BASE_URL", "https://app.example.com")
+    email = "held@example.com"
+    credentials = {"email": email, "password": "original password"}
+    assert client.post("/api/v1/auth/register", json=credentials).status_code == 201
+
+    def sign_in():
+        token = client.post("/api/v1/auth/login", json=credentials).json()["access_token"]
+        return {"Authorization": f"Bearer {token}"}
+
+    old_session = sign_in()
+    assert client.post("/api/v1/apikeys", headers=old_session, json={"name": "old"}).status_code == 201
+    _post_processed_webhook(client, _order_event("held", email))
+    for method, path in [("GET", "orders"), ("GET", "subscriptions"), ("POST", "portal"), ("POST", "checkout")]:
+        response = client.request(method, "/api/v1/billing/" + path, headers=old_session, json={"product_id": "p"})
+        assert response.status_code == 403
+    user = db_session.query(User).filter_by(email=email).one()
+    link = recovery.reserve_link(user, db_session)
+    credentials["password"] = "mailbox owner's password"
+    assert client.post("/api/v1/auth/reset-password", json={
+        "token": link.split("#")[1], "password": credentials["password"]
+    }).status_code == 204
+    assert client.get("/api/v1/billing/orders", headers=old_session).status_code == 401
+    assert not db_session.query(APIKey).filter_by(user_id=user.id).one().is_active
+    current_session = sign_in()
+    assert client.get("/api/v1/billing/orders", headers=current_session).json()[0]["polar_order_id"] == "held"
+    user.is_active = False
+    db_session.commit()
+    for method, path, body in [
+        ("GET", "auth/me", None), ("GET", "apikeys", None), ("POST", "apikeys", {"name": "x"}),
+        ("DELETE", "apikeys/1", None), ("GET", "billing/orders", None), ("GET", "billing/subscriptions", None),
+        ("POST", "billing/checkout", {"product_id": "p"}), ("POST", "billing/portal", None),
+    ]:
+        assert client.request(method, "/api/v1/" + path, headers=current_session, json=body).status_code == 403
