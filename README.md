@@ -5,7 +5,7 @@ Production-grade FastAPI micro-SaaS and AI API starter kit with turnkey Polar.sh
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com/)
 [![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0%2B-red.svg)](https://www.sqlalchemy.org/)
-[![Tests](https://img.shields.io/badge/tests-164-blue.svg)](tests/)
+[![Tests](https://github.com/lorthris/pylaunchpad/actions/workflows/ci.yml/badge.svg)](https://github.com/lorthris/pylaunchpad/actions/workflows/ci.yml)
 [![Billing](https://img.shields.io/badge/billing-Polar.sh%20MoR-6366f1.svg)](https://polar.sh/)
 [![Live Demo](https://img.shields.io/badge/demo-interactive%20sandbox-blue.svg)](https://lorthris.github.io/pylaunchpad/demo.html)
 [![Licence](https://img.shields.io/badge/licence-Commercial%20Developer-emerald.svg)](distribution/LICENSE)
@@ -54,7 +54,7 @@ pylaunchpad/
 │   ├── static/             # Dark-mode stylesheets and client controllers
 │   └── templates/          # Jinja2 dashboard and landing views
 ├── docs/                   # Static showcase and documentation (GitHub Pages)
-├── tests/                  # Automated test suite (164 unit and integration tests)
+├── tests/                  # Automated test suite
 ├── distribution/           # Release builder and commercial license
 ├── Dockerfile              # Minimal multi-stage production image
 ├── docker-compose.yml      # Complete stack with Caddy automatic TLS
@@ -94,13 +94,7 @@ cp .env.example .env
 
 ### 3. Run Development Server
 
-Run with secrets injected from Vaultwarden (zero plaintext on disk):
-
-```powershell
-pwsh scripts/pylaunchpad_vault.ps1 uvicorn pylaunchpad.app:app --reload --port 8000
-```
-
-Or run directly with environment variables:
+For local development, start the server from the directory containing the generated `.env`. Keep this file out of Git. For production, follow [DEPLOY.md](DEPLOY.md).
 
 ```bash
 uvicorn pylaunchpad.app:app --reload --port 8000
@@ -109,21 +103,6 @@ uvicorn pylaunchpad.app:app --reload --port 8000
 - Landing Page: `http://localhost:8000`
 - Interactive Swagger API: `http://localhost:8000/api/docs`
 - Developer Dashboard: `http://localhost:8000/dashboard`
-
----
-
-## Repository project map
-
-Open `docs/project_map/index.html` from a repository checkout.
-The [map directory](https://github.com/lorthris/pylaunchpad/tree/main/docs/project_map)
-contains the offline map, [compact command reference](https://github.com/lorthris/pylaunchpad/blob/main/docs/project_map/INDEX.md)
-and [complete text catalogue](https://github.com/lorthris/pylaunchpad/blob/main/docs/project_map/CATALOGUE.md).
-Run `python scripts/project_map.py q <path-or-words>` from the repository root.
-Use the same launcher with `tests <path>` and `impact <path>` before a change.
-Use `brief` for the command card.
-The manifest records metadata for tracked and intended paths.
-Use `python scripts/project_map.py workspace --write` to refresh the separate
-local metadata view, including ignored and untracked paths, without reading file contents.
 
 ---
 

@@ -4,23 +4,7 @@ Instructions for deploying PyLaunchpad into production, configuring Merchant of 
 
 ---
 
-## 1. Capital Allocation & Budget
-
-The maximum permitted out-of-pocket setup budget is $20 USD ($40 AUD).
-
-### Setup budget plan
-
-These amounts are setup-budget targets. They do not verify current account charges or payouts.
-
-- **Showcase Hosting:** GitHub Pages (`$0.00`).
-- **Billing Infrastructure:** Polar.sh Merchant of Record. Its Starter plan has no monthly fee; transaction and provider payout fees can apply. Check the [current fee schedule](https://polar.sh/docs/merchant-of-record/fees) and [account evidence limits](POLAR_SETUP.md#recorded-configuration).
-- **Automated Delivery:** Polar.sh digital download benefit (`$0.00`).
-- **Planned Initial Out-of-Pocket Spend:** `$0.00 USD`.
-- **Planned Remaining Setup Budget:** `$20.00 USD / $40.00 AUD`.
-
----
-
-## 2. Deploying the Web Showcase (GitHub Pages)
+## Deploying the Web Showcase (GitHub Pages)
 
 The `docs/` directory contains the standalone web application and documentation.
 
@@ -33,11 +17,11 @@ The `docs/` directory contains the standalone web application and documentation.
    - Source: `Deploy from a branch`
    - Branch: `main`
    - Folder: `/docs`
-4. Click **Save**. Your showcase will be published live at `https://lorthris.github.io/pylaunchpad/`.
+4. Click **Save**. Your showcase will be published live at `https://OWNER.github.io/REPOSITORY/`.
 
 ---
 
-## 3. Production Server Deployment (Docker & Caddy)
+## Production Server Deployment (Docker & Caddy)
 
 To deploy the full FastAPI application on a cloud VPS:
 
@@ -158,7 +142,7 @@ Earlier versions of this guide put the secrets in a `.env` in the project folder
 
 ---
 
-## 4. Database Backups
+## Database Backups
 
 ### SQLite Backups
 For single-node deployments using SQLite:

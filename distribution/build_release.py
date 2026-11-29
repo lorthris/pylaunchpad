@@ -1,105 +1,82 @@
-"""Release packaging script to generate production customer distribution archives."""
+"""Build the customer archive from a committed Git revision."""
 
+import argparse
 import hashlib
+import io
 import json
-import os
+import re
+import subprocess
+import tempfile
 import zipfile
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DIST_DIR = ROOT_DIR / "dist"
-VERSION = "1.0.4"
-PACKAGE_NAME = f"pylaunchpad-pro-v{VERSION}"
-ZIP_FILENAME = f"{PACKAGE_NAME}.zip"
-
-EXCLUDE_DIRS = {
-    ".git",
-    ".github",
-    ".pytest_cache",
-    "__pycache__",
-    "venv",
-    ".venv",
-    "dist",
-    "build",
-    "*.egg-info",
-}
-
-EXCLUDE_FILES = {
-    ".env",
-    ".env.local",
-    "pylaunchpad.db",
-    "pylaunchpad.sqlite3",
-    ".DS_Store",
-    "Thumbs.db",
-    "desktop.ini",
+CUSTOMER_FILES = {
+    ".cursorrules", ".env.example", ".github/copilot-instructions.md", ".gitignore",
+    "AGENTS.md", "CHANGELOG.md", "CLAUDE.md", "Caddyfile", "DEPLOY.md", "Dockerfile",
+    "LEGAL.md", "README.md", "SUPPORT.md", "docker-compose.yml", "pyproject.toml",
 }
 
 
-def build_release_package() -> Path:
-    """Pack project files into clean customer release ZIP archive with SHA-256 manifest."""
-    DIST_DIR.mkdir(parents=True, exist_ok=True)
-    zip_path = DIST_DIR / ZIP_FILENAME
+def customer_file(name: str) -> bool:
+    path = PurePosixPath(name)
+    if name.startswith("docs/project_map/") or name == "tests/test_release.py":
+        return False
+    return (name in CUSTOMER_FILES or path.parts[0] in {"pylaunchpad", "docs", "tests"}
+            or path.name.upper().startswith(("NOTICE", "COPYING", "THIRD_PARTY", "LICENSE", "LICENCE")))
 
-    file_count = 0
-    total_bytes = 0
 
-    print(f"Building PyLaunchpad Pro release: {ZIP_FILENAME}...")
-
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-        for root, dirs, files in os.walk(ROOT_DIR):
-            # Prune excluded directories
-            dirs[:] = [d for d in dirs if d not in EXCLUDE_DIRS and not d.endswith(".egg-info")]
-
-            rel_root = Path(root).relative_to(ROOT_DIR)
-
-            # Skip dist directory
-            if str(rel_root).startswith("dist"):
-                continue
-
-            for file in files:
-                if file in EXCLUDE_FILES or file.endswith(".pyc"):
+def build_release_package(root: Path = ROOT_DIR, revision: str = "HEAD", output: Path | None = None) -> Path:
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "--end-of-options", revision + "^{commit}"], cwd=root, text=True
+    ).strip()
+    snapshot = subprocess.check_output(["git", "-c", "core.autocrlf=false", "archive", "--format=zip", commit], cwd=root)
+    output = output or root / "dist"
+    output.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(io.BytesIO(snapshot)) as source, tempfile.TemporaryDirectory(dir=output) as staging:
+        metadata = source.read("pyproject.toml").decode().replace("\r\n", "\n")
+        version = re.search(r'^version = "([0-9]+\.[0-9]+\.[0-9]+)"$', metadata, re.MULTILINE)
+        if not version:
+            raise ValueError("Expected a numeric project version in pyproject.toml")
+        # Historical tags declared MIT inline. The Pro package takes its terms from its root licence.
+        metadata = metadata.replace('license = { text = "MIT" }', 'license = { file = "LICENSE" }')
+        metadata = metadata.replace('    "License :: OSI Approved :: MIT License",\n', '')
+        package = f"pylaunchpad-pro-v{version[1]}"
+        stage = Path(staging)
+        archive = stage / f"{package}.zip"
+        licence = source.read("distribution/LICENSE")
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as target:
+            target.writestr(f"{package}/LICENSE", licence)
+            for entry in source.infolist():
+                name = entry.filename
+                if entry.is_dir() or name in {"LICENSE", "distribution/LICENSE"} or not customer_file(name):
                     continue
-
-                full_path = Path(root) / file
-                archive_path = Path(PACKAGE_NAME) / rel_root / file
-
-                zipf.write(full_path, str(archive_path).replace("\\", "/"))
-                file_count += 1
-                total_bytes += full_path.stat().st_size
-
-    # Compute SHA-256 digest
-    sha256 = hashlib.sha256()
-    with open(zip_path, "rb") as f:
-        while chunk := f.read(65536):
-            sha256.update(chunk)
-    digest = sha256.hexdigest()
-
-    # Write checksum file
-    checksum_path = DIST_DIR / f"{ZIP_FILENAME}.sha256"
-    checksum_path.write_text(f"{digest} *{ZIP_FILENAME}\n", encoding="utf-8")
-
-    # Write manifest
-    manifest = {
-        "package_name": PACKAGE_NAME,
-        "version": VERSION,
-        "built_at": datetime.now(timezone.utc).isoformat(),
-        "files_included": file_count,
-        "uncompressed_bytes": total_bytes,
-        "compressed_bytes": zip_path.stat().st_size,
-        "sha256": digest,
-    }
-    manifest_path = DIST_DIR / f"{PACKAGE_NAME}-manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-
-    print("Build complete:")
-    print(f"  Archive:  {zip_path} ({manifest['compressed_bytes']:,} bytes)")
-    print(f"  Files:    {file_count} files included")
-    print(f"  SHA-256:  {digest}")
-    print(f"  Manifest: {manifest_path}")
-
-    return zip_path
+                data = metadata.encode() if name == "pyproject.toml" else source.read(entry)
+                if name == "README.md":
+                    data = data.replace(b"distribution/LICENSE", b"LICENSE")
+                if name == "DEPLOY.md":
+                    data = re.sub(rb"(?ms)^## 1\. Capital Allocation & Budget.*?(?=^## 2\. )", b"", data)
+                target.writestr(f"{package}/{name}", data)
+            entries = target.infolist()
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        (stage / f"{archive.name}.sha256").write_text(f"{digest} *{archive.name}\n", encoding="utf-8")
+        manifest = {
+            "package_name": package, "version": version[1], "source_commit": commit,
+            "built_at": datetime.now(timezone.utc).isoformat(),
+            "files_included": len(entries), "uncompressed_bytes": sum(item.file_size for item in entries),
+            "compressed_bytes": archive.stat().st_size, "sha256": digest,
+        }
+        (stage / f"{package}-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        for path in stage.iterdir():
+            path.replace(output / path.name)
+    print(f"{archive.name}  {digest}  ({len(entries)} files at {commit})")
+    return output / archive.name
 
 
 if __name__ == "__main__":
-    build_release_package()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ref", default="HEAD", help="Commit or tag to package")
+    parser.add_argument("--output", type=Path, help="Destination directory (default: dist)")
+    args = parser.parse_args()
+    build_release_package(revision=args.ref, output=args.output)

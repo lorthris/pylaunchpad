@@ -1,8 +1,5 @@
 name: PyLaunchpad CI
 
-# CI runs on LankySV01, on the self-hosted runner gh-runner-mylaunchpad. The four matrix
-# jobs share that one runner, so they run one after the other.
-
 on:
   push:
     branches: [ main ]
@@ -19,7 +16,7 @@ jobs:
   test:
     # A pull request from a fork never runs on the self-hosted runner.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, lankysv01, pylaunchpad-ci]
+    runs-on: [self-hosted, pylaunchpad-ci]
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -46,7 +43,7 @@ jobs:
 
     - name: Run automated test suite
       run: |
-        pytest -v tests/
+        python -m pytest -v tests/
 
     - name: Verify release distribution packaging
       run: |
