@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from pylaunchpad.database import get_db
+from pylaunchpad.database import get_db, insert_or_existing
 from pylaunchpad.models.user import User
 from pylaunchpad.schemas.user import (
     UserCreate,
@@ -21,8 +21,8 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
 def register_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
     """Register a new user account."""
-    existing_user = db.query(User).filter(User.email == payload.email).first()
-    if existing_user:
+    lookup = db.query(User).filter(User.email == payload.email)
+    if lookup.first():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="An account with this email address already exists",
@@ -35,9 +35,8 @@ def register_user(payload: UserCreate, db: Session = Depends(get_db)) -> User:
         is_active=True,
         is_verified=False,
     )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+    if insert_or_existing(db, user, lookup) is not user:
+        raise HTTPException(status_code=400, detail="An account with this email address already exists")
     return user
 
 

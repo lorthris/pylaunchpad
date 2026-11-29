@@ -304,3 +304,25 @@ def test_validate_license_endpoint(client, monkeypatch):
     data_invalid = res_invalid.json()
     assert data_invalid["valid"] is False
     assert data_invalid["status"] == "not_found"
+
+def test_concurrent_first_purchase_uses_committed_user(tmp_path):
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.orm import Session
+
+    from pylaunchpad.billing.webhooks import process_webhook_event
+    from pylaunchpad.database import Base
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'billing.db'}")
+    Base.metadata.create_all(engine)
+    purchase = _order_event("first", "buyer@example.com")
+    with Session(engine) as losing, Session(engine) as winning:
+        @event.listens_for(losing, "before_flush", once=True)
+        def first_delivery(*_):
+            other = _order_event("other", "buyer@example.com")
+            other["data"]["customer"] = purchase["data"]["customer"]
+            assert process_webhook_event(other["type"], other["data"], winning)["status"] == "success"
+
+        assert process_webhook_event(purchase["type"], purchase["data"], losing)["status"] == "success"
+        user = losing.query(User).one()
+        assert {order.polar_order_id for order in user.orders} == {"first", "other"}
+    engine.dispose()

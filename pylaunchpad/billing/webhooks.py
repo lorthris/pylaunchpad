@@ -9,6 +9,7 @@ from typing import Dict, Any, Optional
 from sqlalchemy.orm import Session
 
 from pylaunchpad.config import settings, webhook_hmac_keys
+from pylaunchpad.database import insert_or_existing
 from pylaunchpad.models.user import User
 from pylaunchpad.models.billing import Order, Subscription
 from pylaunchpad.auth.security import hash_password
@@ -82,7 +83,8 @@ def process_webhook_event(event_type: str, data: Dict[str, Any], db: Session) ->
 
 def _get_or_create_user(customer_email: str, customer_id: Optional[str], db: Session) -> User:
     """Retrieve existing user by email or create a placeholder customer account."""
-    user = db.query(User).filter(User.email == customer_email).first()
+    lookup = db.query(User).filter(User.email == customer_email)
+    user = lookup.first()
     if not user:
         # Nobody learns this password: the product has no set-password flow yet,
         # so the account cannot sign in until one exists.
@@ -94,10 +96,8 @@ def _get_or_create_user(customer_email: str, customer_id: Optional[str], db: Ses
             is_verified=False,
             polar_customer_id=customer_id,
         )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-    elif customer_id and not user.polar_customer_id:
+        user = insert_or_existing(db, user, lookup)
+    if customer_id and not user.polar_customer_id:
         user.polar_customer_id = customer_id
         db.commit()
         db.refresh(user)
@@ -119,8 +119,8 @@ def _handle_order_created(data: Dict[str, Any], db: Session) -> Dict[str, Any]:
     user = _get_or_create_user(customer_email, customer_id, db)
 
     # Check for duplicate order processing
-    existing_order = db.query(Order).filter(Order.polar_order_id == order_id).first()
-    if existing_order:
+    lookup = db.query(Order).filter(Order.polar_order_id == order_id)
+    if lookup.first():
         logger.info("Order %s already processed", order_id)
         return {"status": "already_processed", "order_id": order_id}
 
@@ -139,9 +139,8 @@ def _handle_order_created(data: Dict[str, Any], db: Session) -> Dict[str, Any]:
         currency=currency,
         status="paid",
     )
-    db.add(order)
-    db.commit()
-    db.refresh(order)
+    if insert_or_existing(db, order, lookup) is not order:
+        return {"status": "already_processed", "order_id": order_id}
 
     logger.info("Successfully recorded order %s for user %s", order_id, user.email)
     return {"status": "success", "order_id": order_id, "user_id": user.id}
@@ -163,7 +162,8 @@ def _handle_subscription_updated(data: Dict[str, Any], db: Session) -> Dict[str,
     status_str = str(data.get("status", "active"))
     cancel_at_period_end = bool(data.get("cancel_at_period_end", False))
 
-    subscription = db.query(Subscription).filter(Subscription.polar_subscription_id == sub_id).first()
+    lookup = db.query(Subscription).filter(Subscription.polar_subscription_id == sub_id)
+    subscription = lookup.first()
     if not subscription:
         subscription = Subscription(
             user_id=user.id,
@@ -172,11 +172,10 @@ def _handle_subscription_updated(data: Dict[str, Any], db: Session) -> Dict[str,
             status=status_str,
             cancel_at_period_end=cancel_at_period_end,
         )
-        db.add(subscription)
-    else:
-        subscription.status = status_str
-        subscription.product_id = product_id
-        subscription.cancel_at_period_end = cancel_at_period_end
+        subscription = insert_or_existing(db, subscription, lookup)
+    subscription.status = status_str
+    subscription.product_id = product_id
+    subscription.cancel_at_period_end = cancel_at_period_end
 
     db.commit()
     logger.info("Updated subscription %s status to %s for user %s", sub_id, status_str, user.email)
@@ -186,7 +185,8 @@ def _handle_subscription_updated(data: Dict[str, Any], db: Session) -> Dict[str,
 def _handle_subscription_canceled(data: Dict[str, Any], db: Session) -> Dict[str, Any]:
     """Mark subscription as canceled."""
     sub_id = str(data.get("id"))
-    subscription = db.query(Subscription).filter(Subscription.polar_subscription_id == sub_id).first()
+    lookup = db.query(Subscription).filter(Subscription.polar_subscription_id == sub_id)
+    subscription = lookup.first()
     if subscription:
         subscription.status = "canceled"
         db.commit()

@@ -1,6 +1,8 @@
 """Database connection and session management for PyLaunchpad."""
 
-from typing import Generator
+from typing import Generator, TypeVar
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Query
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from pylaunchpad.config import settings
@@ -21,6 +23,22 @@ SessionLocal = sessionmaker(
 )
 
 Base = declarative_base()
+
+
+Row = TypeVar("Row")
+
+
+def insert_or_existing(db: Session, row: Row, lookup: Query) -> Row:
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = lookup.one_or_none()
+        if existing is None:
+            raise
+        return existing
+    return row
 
 
 def get_db() -> Generator[Session, None, None]:
