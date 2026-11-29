@@ -228,6 +228,8 @@ def main() -> int:
     license_parser = subparsers.add_parser("verify-license", help="Verify a Polar.sh license key")
     license_parser.add_argument("key", help="Customer license key (e.g. PYLP-XXXX-XXXX-XXXX)")
 
+    subparsers.add_parser("repair-legacy-passwords", help="Retire predictable passwords from earlier webhook accounts")
+
     # backup subcommand
     backup_parser = subparsers.add_parser("backup", help="Create an atomic backup of SQLite database")
     backup_parser.add_argument("--source", default="pylaunchpad.db", help="Path to source SQLite database")
@@ -259,6 +261,14 @@ def main() -> int:
         return init_project(args)
     if args.command == "verify-license":
         return verify_license(args)
+    if args.command == "repair-legacy-passwords":
+        from pylaunchpad.auth.repair import repair_legacy_passwords
+        from pylaunchpad.database import SessionLocal
+
+        with SessionLocal() as db:
+            repaired = repair_legacy_passwords(db)
+        print(f"Repaired {repaired} accounts.")
+        return 0
     if args.command == "backup":
         return backup_database(args)
     if args.command == "seo-audit":

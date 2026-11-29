@@ -390,3 +390,19 @@ def test_purchase_waits_for_mailbox_owner(client, db_session, monkeypatch):
         ("POST", "billing/checkout", {"product_id": "p"}), ("POST", "billing/portal", None),
     ]:
         assert client.request(method, "/api/v1/" + path, headers=current_session, json=body).status_code == 403
+
+def test_legacy_repair_only_rotates_affected_passwords(db_session):
+    from pylaunchpad.auth.repair import repair_legacy_passwords
+    from pylaunchpad.auth.security import hash_password, verify_password
+
+    email = "older@example.com"
+    legacy = _email_derived_password(email)
+    old = User(email=email, hashed_password=hash_password(legacy))
+    chosen = User(email="registered@example.com", hashed_password=hash_password("chosen password"))
+    db_session.add_all([old, chosen])
+    db_session.commit()
+    chosen_hash = chosen.hashed_password
+    assert repair_legacy_passwords(db_session) == 1
+    assert not verify_password(legacy, old.hashed_password)
+    assert chosen.hashed_password == chosen_hash
+    assert repair_legacy_passwords(db_session) == 0
