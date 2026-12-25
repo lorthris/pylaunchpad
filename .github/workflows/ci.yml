@@ -6,8 +6,7 @@ on:
   pull_request:
     branches: [ main ]
 
-# One runner serves this repo. Cancel a superseded run, so that the runner checks only
-# the last push to each ref.
+# Cancel a superseded run, so that the runners check only the last push to each ref.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -30,6 +29,8 @@ jobs:
       uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
+        # Without check-latest, the runner keeps any matching patch release in its tool cache.
+        check-latest: true
 
     - name: Install dependencies
       # The packages go into a venv under RUNNER_TEMP. The self-hosted runner keeps one
