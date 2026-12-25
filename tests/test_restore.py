@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import re
 import sqlite3
 from contextlib import closing
 
@@ -64,7 +65,8 @@ def damage_a_page(path):
     ("empty", "no users table"),
     ("text", "not a database"),
     ("truncated", "malformed"),
-    ("damaged page", "damaged"),
+    # An older SQLite raises "malformed" here, a newer one reports the page in its check.
+    ("damaged page", "damaged|malformed"),
     ("other tables", "no users table"),
 ])
 def test_restore_refuses_a_bad_backup(tmp_path, capsys, fault, message):
@@ -85,7 +87,7 @@ def test_restore_refuses_a_bad_backup(tmp_path, capsys, fault, message):
     before = (tmp_path / "live.db").read_bytes()
 
     assert restore(source, tmp_path / "live.db") == 1
-    assert message in capsys.readouterr().out
+    assert re.search(message, capsys.readouterr().out)
     assert (tmp_path / "live.db").read_bytes() == before
     assert set(names(tmp_path)) <= {"backup.db", "live.db"}
 
