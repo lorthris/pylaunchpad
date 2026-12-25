@@ -118,6 +118,14 @@ def verify_license(args: argparse.Namespace) -> int:
         return 1
 
 
+def _delete_leftover(path: Path) -> None:
+    """Delete a file that is no longer needed, without changing the command's result."""
+    try:
+        path.unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"[!] Could not delete {path}, you can delete it by hand: {exc}")
+
+
 def _copy_database(source: sqlite3.Connection, dest: Path) -> Path:
     """Copy into a temporary file beside dest that only its owner can read."""
     handle, name = tempfile.mkstemp(prefix=f".{dest.name}.", dir=dest.parent)
@@ -127,7 +135,7 @@ def _copy_database(source: sqlite3.Connection, dest: Path) -> Path:
         with closing(sqlite3.connect(temporary)) as copy:
             source.backup(copy)
     except BaseException:
-        temporary.unlink(missing_ok=True)
+        _delete_leftover(temporary)
         raise
     return temporary
 
@@ -148,7 +156,7 @@ def _replace_database(new: Path, dest: Path) -> None:
             os.replace(aside, side)
         raise
     for aside, _ in moved:
-        aside.unlink()
+        _delete_leftover(aside)
 
 
 def backup_database(args: argparse.Namespace) -> int:
@@ -166,7 +174,7 @@ def backup_database(args: argparse.Namespace) -> int:
         os.replace(temporary, dest)
     except (OSError, sqlite3.Error) as exc:
         if temporary:
-            temporary.unlink(missing_ok=True)
+            _delete_leftover(temporary)
         print(f"[-] Backup failed: {exc}")
         return 1
     print(f"[+] Atomic database backup created: {dest}")
@@ -194,7 +202,7 @@ def restore_database(args: argparse.Namespace) -> int:
         _replace_database(temporary, dest)
     except (OSError, sqlite3.Error) as exc:
         if temporary:
-            temporary.unlink(missing_ok=True)
+            _delete_leftover(temporary)
         print(f"[-] Restore failed: {exc}")
         return 1
     print(f"[+] Database restored: {dest}")

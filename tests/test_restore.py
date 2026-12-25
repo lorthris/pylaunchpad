@@ -184,3 +184,57 @@ def test_only_the_owner_can_read_a_backup(tmp_path):
     finally:
         os.umask(old_mask)
     assert (tmp_path / "backup.db").stat().st_mode & 0o777 == 0o600
+
+
+def refuse_to_delete(monkeypatch, matches):
+    real_unlink = cli.Path.unlink
+
+    def unlink(path, missing_ok=False):
+        if matches(path.name):
+            raise PermissionError("file in use")
+        real_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(cli.Path, "unlink", unlink)
+
+
+def test_a_restore_succeeds_when_an_old_journal_file_cannot_be_deleted(tmp_path, monkeypatch, capsys):
+    make_database(tmp_path / "backup.db", "new")
+    live = tmp_path / "live.db"
+    make_database(live, "old")
+    for suffix in ("-journal", "-wal", "-shm"):
+        (tmp_path / f"live.db{suffix}").write_bytes(b"stale")
+    # The first file deleted, so that the other two show the clean-up goes on.
+    refuse_to_delete(monkeypatch, lambda name: name == "live.db-journal.old")
+
+    assert restore(tmp_path / "backup.db", live) == 0
+    assert first_email(live) == "00000new"
+    assert names(tmp_path) == ["backup.db", "live.db", "live.db-journal.old"]
+    out = capsys.readouterr().out
+    assert str(tmp_path / "live.db-journal.old") in out
+    assert "Database restored" in out
+    assert "Restore failed" not in out
+
+
+@pytest.mark.parametrize("command, step", [
+    (backup, "copy"),
+    (backup, "swap"),
+    (restore, "copy"),
+    (restore, "swap"),
+])
+def test_a_failed_clean_up_keeps_the_first_error(tmp_path, monkeypatch, capsys, command, step):
+    make_database(tmp_path / "source.db", "new")
+
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    if step == "copy":
+        monkeypatch.setattr(cli, "closing", closing_that_fails_on_the_copy(fail))
+    else:
+        monkeypatch.setattr(cli.os, "replace", fail)
+    refuse_to_delete(monkeypatch, lambda name: name.startswith(".dest.db."))
+
+    assert command(tmp_path / "source.db", tmp_path / "dest.db") == 1
+    out = capsys.readouterr().out
+    assert re.search("failed: disk full", out)
+    [leftover] = [name for name in names(tmp_path) if name != "source.db"]
+    assert str(tmp_path / leftover) in out
