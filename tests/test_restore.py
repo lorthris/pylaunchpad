@@ -238,3 +238,32 @@ def test_a_failed_clean_up_keeps_the_first_error(tmp_path, monkeypatch, capsys, 
     assert re.search("failed: disk full", out)
     [leftover] = [name for name in names(tmp_path) if name != "source.db"]
     assert str(tmp_path / leftover) in out
+
+
+def test_a_journal_file_that_cannot_be_moved_back_keeps_the_first_error(tmp_path, monkeypatch, capsys):
+    make_database(tmp_path / "backup.db", "new")
+    live = tmp_path / "live.db"
+    make_database(live, "old")
+    for suffix in ("-journal", "-wal", "-shm"):
+        (tmp_path / f"live.db{suffix}").write_bytes(suffix.encode())
+    before = live.read_bytes()
+    real_replace = os.replace
+
+    def replace(source, target):
+        if os.fspath(target) == str(live):
+            raise OSError("disk full")
+        # The first file moved back, so that the other two show the roll-back goes on.
+        if os.fspath(source) == f"{live}-journal.old":
+            raise PermissionError("file in use")
+        real_replace(source, target)
+
+    monkeypatch.setattr(cli.os, "replace", replace)
+
+    assert restore(tmp_path / "backup.db", live) == 1
+    out = capsys.readouterr().out
+    assert "Restore failed: disk full" in out
+    assert f"move {live}-journal.old back to {live}-journal, rename it by hand" in out
+    assert live.read_bytes() == before
+    assert names(tmp_path) == ["backup.db", "live.db", "live.db-journal.old", "live.db-shm", "live.db-wal"]
+    assert (tmp_path / "live.db-wal").read_bytes() == b"-wal"
+    assert (tmp_path / "live.db-shm").read_bytes() == b"-shm"

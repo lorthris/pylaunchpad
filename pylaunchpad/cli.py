@@ -153,7 +153,11 @@ def _replace_database(new: Path, dest: Path) -> None:
         os.replace(new, dest)
     except BaseException:
         for aside, side in moved:
-            os.replace(aside, side)
+            try:
+                os.replace(aside, side)
+            except OSError as exc:
+                print(f"[!] Could not move {aside} back to {side}, rename it by hand before the app starts, "
+                      f"because the old database needs it: {exc}")
         raise
     for aside, _ in moved:
         _delete_leftover(aside)

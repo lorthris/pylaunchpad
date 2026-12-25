@@ -189,7 +189,7 @@ $compose up -d </dev/null
 EOF
 ```
 
-If the app does not stop, nothing changes. If the restore fails, the database is unchanged and the app stays stopped. If only the last command fails, the restored database stays in place: fix the reported error and start the stack with `up -d`.
+If the app does not stop, nothing changes. If the restore fails, the database is unchanged and the app stays stopped; if it names a journal file to rename, do that before you start the app. If only the last command fails, the restored database stays in place: fix the reported error and start the stack with `up -d`.
 
 ### PostgreSQL Backups
 For PostgreSQL deployments:
