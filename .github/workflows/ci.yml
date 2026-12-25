@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   test:
-    # A pull request from a fork never runs on the self-hosted runner.
+    # A pull request from a fork never runs on a self-hosted runner.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, pylaunchpad-ci]
     timeout-minutes: 15
@@ -33,8 +33,8 @@ jobs:
         check-latest: true
 
     - name: Install dependencies
-      # The packages go into a venv under RUNNER_TEMP. The self-hosted runner keeps one
-      # shared interpreter per version for all jobs, and a job must not change it.
+      # The packages go into a venv under RUNNER_TEMP. Each self-hosted runner shares its
+      # interpreters between its jobs, and a job must not change them.
       run: |
         python -m venv --clear "$RUNNER_TEMP/venv"
         echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
