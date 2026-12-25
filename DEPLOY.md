@@ -146,7 +146,7 @@ Earlier versions of this guide put the secrets in a `.env` in the project folder
 
 ### SQLite Backups
 
-The Compose stack keeps its SQLite database in a Docker volume. These commands need a PyLaunchpad version later than 1.1.0; rebuild the image after you update. Run them from the project folder. If your stack runs under a project name, add `-p <name>` straight after `docker compose` in the `compose=` line.
+The Compose stack keeps its SQLite database in a Docker volume. These commands need PyLaunchpad 1.1.1 or later; rebuild the image after you update. Run them from the project folder. If your stack runs under a project name, add `-p <name>` straight after `docker compose` in the `compose=` line.
 
 This copies the database, while the app runs, to `/var/backups/pylaunchpad`, which only root can open:
 

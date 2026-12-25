@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## v1.1.1
 
 The Docker image now runs Python 3.15, up from 3.12. Python 3.14 and 3.15 are supported and
 tested, and Python 3.10 remains the minimum. Rebuild the image to move to it.
