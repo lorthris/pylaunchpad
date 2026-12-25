@@ -27,6 +27,8 @@ RUN addgroup --system --gid 1001 appgroup && \
 COPY --from=builder /root/.local /home/appuser/.local
 ENV PATH=/home/appuser/.local/bin:$PATH
 ENV ENVIRONMENT=production
+# The builder installs the package without its code, so the pylaunchpad command needs this path.
+ENV PYTHONPATH=/app
 
 # Copy application code
 COPY pylaunchpad /app/pylaunchpad

@@ -146,44 +146,50 @@ Earlier versions of this guide put the secrets in a `.env` in the project folder
 
 ### SQLite Backups
 
-The Compose stack keeps its SQLite database in a Docker volume. This command copies it, while the app runs, to a file in the current folder. Run it from the project folder:
+The Compose stack keeps its SQLite database in a Docker volume. These commands need a PyLaunchpad version later than 1.1.0; rebuild the image after you update. Run them from the project folder. If your stack runs under a project name, add `-p <name>` straight after `docker compose` in the `compose=` line.
+
+This copies the database, while the app runs, to `/var/backups/pylaunchpad`, which only root can open:
 
 ```bash
-backup=backup-$(date +%Y%m%d%H%M).sqlite
-(umask 077; sudo docker compose --env-file /etc/pylaunchpad/compose-secrets exec -T app python -c '
-import sqlite3, sys
-source = sqlite3.connect("file:/app/data/pylaunchpad.db?mode=ro", uri=True)
-copy = sqlite3.connect(":memory:")
-source.backup(copy)
-sys.stdout.buffer.write(copy.serialize())
-' > "$backup.partial") && mv "$backup.partial" "$backup" && ls -l "$backup"
+sudo bash <<'EOF'
+set -eu
+umask 077
+compose="docker compose --env-file /etc/pylaunchpad/compose-secrets"
+dir=/var/backups/pylaunchpad
+file=$dir/pylaunchpad-$(date +%Y%m%d-%H%M%S).db
+install -d -m 700 "$dir"
+trap 'rm -f "$file.partial"' EXIT
+$compose exec -T app sh -c '
+  work=$(mktemp -d)
+  trap "rm -rf $work" EXIT
+  python -m pylaunchpad.cli backup --source /app/data/pylaunchpad.db --dest "$work/backup.db" >&2 && cat "$work/backup.db"
+' </dev/null >"$file.partial"
+mv "$file.partial" "$file"
+ls -l "$file"
+EOF
 ```
 
 The backup holds your customers' accounts. Keep it private, and keep a copy on another machine.
 
 ### Restoring a SQLite backup
 
-This replaces the database with the backup, also after the volume is lost. Put the name of your file in the first line:
+This replaces the database with the backup, also after the volume is lost. It keeps no copy of the replaced database, so make a backup first if you may want it back. Put the path of your file in the `backup=` line:
 
 ```bash
-backup=backup-YYYYMMDDHHMM.sqlite
-sudo docker compose --env-file /etc/pylaunchpad/compose-secrets stop app
-sudo docker compose --env-file /etc/pylaunchpad/compose-secrets run --rm --no-deps -T app python -c '
-import os, pathlib, sqlite3, sys
-database = "/app/data/pylaunchpad.db"
-restored = pathlib.Path(database + ".restore")
-restored.write_bytes(sys.stdin.buffer.read())
-check = sqlite3.connect(restored)
-check.execute("SELECT 1 FROM users LIMIT 1")
-if check.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-    sys.exit("the backup is damaged")
-check.close()
-pathlib.Path(database + "-journal").unlink(missing_ok=True)
-os.replace(restored, database)
-' < "$backup" && sudo docker compose --env-file /etc/pylaunchpad/compose-secrets up -d app
+sudo bash <<'EOF'
+set -eu
+compose="docker compose --env-file /etc/pylaunchpad/compose-secrets"
+backup=/var/backups/pylaunchpad/pylaunchpad-YYYYMMDD-HHMMSS.db
+[ -s "$backup" ] || { echo "no such backup: $backup" >&2; exit 1; }
+$compose stop app </dev/null
+$compose run --rm --no-deps -T app sh -c '
+  cat >/tmp/restore.db && python -m pylaunchpad.cli restore --source /tmp/restore.db --dest /app/data/pylaunchpad.db
+' <"$backup"
+$compose up -d </dev/null
+EOF
 ```
 
-If it prints an error, the database has not changed and the app stays stopped.
+If the app does not stop, nothing changes. If the restore fails, the database is unchanged and the app stays stopped. If only the last command fails, the restored database stays in place: fix the reported error and start the stack with `up -d`.
 
 ### PostgreSQL Backups
 For PostgreSQL deployments:

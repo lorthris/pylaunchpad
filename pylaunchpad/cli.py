@@ -1,8 +1,12 @@
 """Command-line interface (CLI) for PyLaunchpad starter kit scaffolding."""
 
 import argparse
+import os
 import secrets
+import sqlite3
 import sys
+import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from pylaunchpad import __version__
@@ -114,6 +118,39 @@ def verify_license(args: argparse.Namespace) -> int:
         return 1
 
 
+def _copy_database(source: sqlite3.Connection, dest: Path) -> Path:
+    """Copy into a temporary file beside dest that only its owner can read."""
+    handle, name = tempfile.mkstemp(prefix=f".{dest.name}.", dir=dest.parent)
+    os.close(handle)
+    temporary = Path(name)
+    try:
+        with closing(sqlite3.connect(temporary)) as copy:
+            source.backup(copy)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    return temporary
+
+
+def _replace_database(new: Path, dest: Path) -> None:
+    """Swap new in for dest. The old journal files must never be applied to the new database."""
+    moved = []
+    try:
+        for suffix in ("-journal", "-wal", "-shm"):
+            side = Path(f"{dest}{suffix}")
+            if side.exists():
+                aside = Path(f"{side}.old")
+                os.replace(side, aside)
+                moved.append((aside, side))
+        os.replace(new, dest)
+    except BaseException:
+        for aside, side in moved:
+            os.replace(aside, side)
+        raise
+    for aside, _ in moved:
+        aside.unlink()
+
+
 def backup_database(args: argparse.Namespace) -> int:
     """Create an atomic backup of the local SQLite database file."""
     src = Path(args.source or "pylaunchpad.db")
@@ -122,16 +159,46 @@ def backup_database(args: argparse.Namespace) -> int:
         return 1
 
     dest = Path(args.dest or f"backup_{src.stem}_{secrets.token_hex(4)}.db")
-    import sqlite3
-
+    temporary = None
     try:
-        with sqlite3.connect(src) as src_conn, sqlite3.connect(dest) as dest_conn:
-            src_conn.backup(dest_conn)
-        print(f"[+] Atomic database backup created: {dest}")
-        return 0
-    except Exception as exc:
+        with closing(sqlite3.connect(src)) as source:
+            temporary = _copy_database(source, dest)
+        os.replace(temporary, dest)
+    except (OSError, sqlite3.Error) as exc:
+        if temporary:
+            temporary.unlink(missing_ok=True)
         print(f"[-] Backup failed: {exc}")
         return 1
+    print(f"[+] Atomic database backup created: {dest}")
+    return 0
+
+
+def restore_database(args: argparse.Namespace) -> int:
+    """Replace a SQLite database with a checked backup. Stop the app first."""
+    src = Path(args.source)
+    dest = Path(args.dest)
+    if not src.is_file():
+        print(f"[-] Backup file not found: {src}")
+        return 1
+
+    temporary = None
+    try:
+        with closing(sqlite3.connect(f"{src.resolve().as_uri()}?mode=ro", uri=True)) as source:
+            if source.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                print(f"[-] Restore refused, the backup is damaged: {src}")
+                return 1
+            if not source.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'").fetchone():
+                print(f"[-] Restore refused, the file has no users table: {src}")
+                return 1
+            temporary = _copy_database(source, dest)
+        _replace_database(temporary, dest)
+    except (OSError, sqlite3.Error) as exc:
+        if temporary:
+            temporary.unlink(missing_ok=True)
+        print(f"[-] Restore failed: {exc}")
+        return 1
+    print(f"[+] Database restored: {dest}")
+    return 0
 
 
 def audit_seo(args: argparse.Namespace) -> int:
@@ -237,6 +304,11 @@ def main() -> int:
     backup_parser.add_argument("--source", default="pylaunchpad.db", help="Path to source SQLite database")
     backup_parser.add_argument("--dest", default=None, help="Destination backup file path")
 
+    # restore subcommand
+    restore_parser = subparsers.add_parser("restore", help="Restore a SQLite database from a backup")
+    restore_parser.add_argument("--source", required=True, help="Backup file to restore")
+    restore_parser.add_argument("--dest", required=True, help="Database file to replace")
+
     # seo-audit subcommand
     seo_parser = subparsers.add_parser("seo-audit", help="Audit documentation pages for SEO compliance")
     seo_parser.add_argument("--dir", default="docs", help="Directory containing HTML files (default: docs)")
@@ -273,6 +345,8 @@ def main() -> int:
         return 0
     if args.command == "backup":
         return backup_database(args)
+    if args.command == "restore":
+        return restore_database(args)
     if args.command == "seo-audit":
         return audit_seo(args)
     if args.command == "link-check":

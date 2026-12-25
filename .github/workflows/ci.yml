@@ -65,6 +65,7 @@ jobs:
         SECRET_KEY="$(openssl rand -hex 32)"
         export SECRET_KEY
         docker compose up --detach --build --wait --wait-timeout 600 app
+        docker compose exec -T app pylaunchpad --help
 
     - name: Show the app log
       if: failure()

@@ -9,8 +9,10 @@ The image now sets the home folder of its non-root user, so Python finds the ins
 when the container starts. It also creates the database folder for that user, so the app can write
 to the Docker Compose data volume.
 
-[DEPLOY.md](DEPLOY.md#database-backups) now has SQLite backup and restore commands that work with
-Docker Compose; the earlier backup command did not.
+There is a new `pylaunchpad restore` command, and [DEPLOY.md](DEPLOY.md#database-backups) now has
+SQLite backup and restore steps that work with Docker Compose; the earlier backup command did not.
+`pylaunchpad backup` no longer leaves a partial file when it fails, and only the file's owner can
+read the backup.
 
 ## v1.1.0
 
