@@ -1,5 +1,17 @@
 # Release notes
 
+## Unreleased
+
+The Docker image now runs Python 3.15, up from 3.12. Python 3.14 and 3.15 are supported and
+tested, and Python 3.10 remains the minimum. Rebuild the image to move to it.
+
+The image now sets the home folder of its non-root user, so Python finds the installed packages
+when the container starts. It also creates the database folder for that user, so the app can write
+to the Docker Compose data volume.
+
+[DEPLOY.md](DEPLOY.md#database-backups) now has SQLite backup and restore commands that work with
+Docker Compose; the earlier backup command did not.
+
 ## v1.1.0
 
 Customers can set their first password or recover their account by email. Billing access

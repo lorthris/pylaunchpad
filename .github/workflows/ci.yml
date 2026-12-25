@@ -21,13 +21,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
 
@@ -48,3 +48,25 @@ jobs:
     - name: Verify release distribution packaging
       run: |
         python distribution/build_release.py
+
+  image:
+    # GitHub-hosted, because the self-hosted runners of this repository have no Docker.
+    # A hosted runner is thrown away after the job, so a fork's pull request is safe here.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Build the image and wait until the app is healthy
+      run: |
+        SECRET_KEY="$(openssl rand -hex 32)"
+        export SECRET_KEY
+        docker compose up --detach --build --wait --wait-timeout 600 app
+
+    - name: Show the app log
+      if: failure()
+      # Compose refuses to read its file without a SECRET_KEY. Reading the log uses no key.
+      run: SECRET_KEY=unused docker compose logs app

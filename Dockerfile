@@ -1,7 +1,7 @@
 # Multi-stage production Dockerfile for PyLaunchpad
 
 # Stage 1: Build dependencies
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 WORKDIR /build
 
@@ -14,13 +14,14 @@ COPY pyproject.toml .
 RUN pip install --no-cache-dir --user .
 
 # Stage 2: Final minimal runtime image
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 WORKDIR /app
 
 # Create non-root user
+# Without --home a system user gets /nonexistent, and Python never finds the copied packages.
 RUN addgroup --system --gid 1001 appgroup && \
-    adduser --system --uid 1001 --gid 1001 appuser
+    adduser --system --uid 1001 --gid 1001 --home /home/appuser appuser
 
 # Copy installed Python packages from builder
 COPY --from=builder /root/.local /home/appuser/.local
@@ -32,7 +33,7 @@ COPY pylaunchpad /app/pylaunchpad
 COPY pyproject.toml /app/
 
 # Set file permissions
-RUN chown -R appuser:appgroup /app
+RUN mkdir -p /app/data && chown -R appuser:appgroup /app
 USER appuser
 
 EXPOSE 8000

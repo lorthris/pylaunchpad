@@ -145,11 +145,45 @@ Earlier versions of this guide put the secrets in a `.env` in the project folder
 ## Database Backups
 
 ### SQLite Backups
-For single-node deployments using SQLite:
+
+The Compose stack keeps its SQLite database in a Docker volume. This command copies it, while the app runs, to a file in the current folder. Run it from the project folder:
+
 ```bash
-# Safely snapshot live database using sqlite3 online backup API
-sqlite3 /app/data/pylaunchpad.db ".backup '/app/data/backup-$(date +%Y%m%d%H%M).sqlite'"
+backup=backup-$(date +%Y%m%d%H%M).sqlite
+(umask 077; sudo docker compose --env-file /etc/pylaunchpad/compose-secrets exec -T app python -c '
+import sqlite3, sys
+source = sqlite3.connect("file:/app/data/pylaunchpad.db?mode=ro", uri=True)
+copy = sqlite3.connect(":memory:")
+source.backup(copy)
+sys.stdout.buffer.write(copy.serialize())
+' > "$backup.partial") && mv "$backup.partial" "$backup" && ls -l "$backup"
 ```
+
+The backup holds your customers' accounts. Keep it private, and keep a copy on another machine.
+
+### Restoring a SQLite backup
+
+This replaces the database with the backup, also after the volume is lost. Put the name of your file in the first line:
+
+```bash
+backup=backup-YYYYMMDDHHMM.sqlite
+sudo docker compose --env-file /etc/pylaunchpad/compose-secrets stop app
+sudo docker compose --env-file /etc/pylaunchpad/compose-secrets run --rm --no-deps -T app python -c '
+import os, pathlib, sqlite3, sys
+database = "/app/data/pylaunchpad.db"
+restored = pathlib.Path(database + ".restore")
+restored.write_bytes(sys.stdin.buffer.read())
+check = sqlite3.connect(restored)
+check.execute("SELECT 1 FROM users LIMIT 1")
+if check.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+    sys.exit("the backup is damaged")
+check.close()
+pathlib.Path(database + "-journal").unlink(missing_ok=True)
+os.replace(restored, database)
+' < "$backup" && sudo docker compose --env-file /etc/pylaunchpad/compose-secrets up -d app
+```
+
+If it prints an error, the database has not changed and the app stays stopped.
 
 ### PostgreSQL Backups
 For PostgreSQL deployments:
